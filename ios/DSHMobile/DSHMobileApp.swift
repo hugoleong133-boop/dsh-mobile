@@ -23,67 +23,69 @@ struct DSHMobileApp: App {
 
 // MARK: - 音频会话
 //
-// 为什么需要单独管理：
-//   1. 只给 .allowBluetooth 会让蓝牙/车载走 HFP（免手持通话）窄带通道，
-//      8–16 kHz 单声道，播放 TTS 就是「炸音」。
-//      必须同时给 .allowBluetoothA2DP —— 那才是高质量音乐通道。
-//   2. 必须显式 setPreferredSampleRate(48000)。WebKit 的 AudioContext 在
-//      音频会话「激活那一刻」按当时报告的采样率初始化；如果打开 App 时
-//      蓝牙/车载还在握手，采样率可能是 8k/16k，之后切到 48k 就要重采样，
-//      结果就是爆音。这正是「退出页面再进来就正常」的原因 —— 重新进入时
-//      路由已稳定，AudioContext 按正确采样率重建。
-//   3. 蓝牙/车载常在 App 启动之后才完成连接，所以要监听路由变化并重新对齐。
+// 目标：
+//   1. 蓝牙/车载播放 TTS 不炸音 —— 需要 .allowBluetoothA2DP（高质量音乐通道），
+//      只用 .allowBluetooth 会走 HFP 窄带（8–16 kHz），必然爆音。
+//   2. 打开 App 时蓝牙还在握手也不炸 —— 需要锁定 48k 采样率，
+//      否则 WebKit 的 AudioContext 按 8k/16k 初始化，之后重采样出杂音。
+//   3. 不能影响语音输入（需要 .playAndRecord + 麦克风）与自动朗读
+//      （需要 .playAndRecord，静音键打开时也要出声）。
 //
-// 兼容性：
-//   - 保留 .playAndRecord —— 语音输入（getUserMedia）需要它，且只有它能让
-//     TTS 在静音键打开时仍然出声。
-//   - 保留 .mixWithOthers —— 不打断用户正在播放的音乐。
-//   - 同时允许 A2DP 与 HFP：播放走 A2DP（音质好），录音时系统自动切 HFP
-//     以便使用蓝牙麦克风，两个插件的行为都不受影响。
+// 重要教训：
+//   上一版在 routeChange 回调里又调 setCategory / setActive，而这两者本身
+//   会再次触发 routeChange —— 形成高频死循环，CPU 打满，整个 App 卡死
+//   （表现就是「打字都打不动」）。
+//   所以这里严格约束：
+//     - setCategory 全程只在启动时调用一次；
+//     - routeChange 回调里**只**重新声明采样率，绝不 setCategory / setActive；
+//     - 回调用时间戳防抖，2 秒内重复事件直接忽略。
 final class AudioSessionManager {
     static let shared = AudioSessionManager()
     private var routeObserver: NSObjectProtocol?
+    private var configured = false
+    private var lastHandled = Date.distantPast
 
     func start() {
-        apply()
-        // 启动时蓝牙/车载可能尚未连接完成，稍后再对齐一次
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-            self?.apply()
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-            self?.apply()
-        }
+        configureOnce()
+
         routeObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.routeChangeNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.apply()
+            self?.handleRouteChange()
         }
     }
 
-    private func apply() {
-        let session = AVAudioSession.sharedInstance()
+    /// 启动时配置一次：分类 -> 采样率 -> 激活。此后再不调用。
+    private func configureOnce() {
+        guard !configured else { return }
+        configured = true
 
-        // A2DP 是高质量音乐通道；HFP 保留给蓝牙麦克风（语音输入用）
+        let session = AVAudioSession.sharedInstance()
         let preferred: AVAudioSession.CategoryOptions = [
             .allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker, .mixWithOthers
         ]
-        // 某些机型/系统不接受 A2DP 与 playAndRecord 组合，退一步仍要保证可用
         let fallback: AVAudioSession.CategoryOptions = [
             .allowBluetooth, .defaultToSpeaker, .mixWithOthers
         ]
-
         do {
             try session.setCategory(.playAndRecord, mode: .default, options: preferred)
         } catch {
             try? session.setCategory(.playAndRecord, mode: .default, options: fallback)
         }
-
-        // 关键顺序：先锁定采样率，再激活
         try? session.setPreferredSampleRate(48000)
         try? session.setPreferredIOBufferDuration(0.01)
         try? session.setActive(true)
+    }
+
+    /// 路由变化（插拔耳机、连车载、蓝牙握手完成）：只重新声明采样率。
+    /// 不碰 setCategory / setActive，避免自触发死循环。
+    private func handleRouteChange() {
+        let now = Date()
+        guard now.timeIntervalSince(lastHandled) >= 2.0 else { return }
+        lastHandled = now
+        try? AVAudioSession.sharedInstance().setPreferredSampleRate(48000)
     }
 }
 

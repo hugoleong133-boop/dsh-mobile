@@ -160,7 +160,7 @@ function listenerPorts(pids) {
      - 请求永远读缓存立即返回（~1ms）；
      - 缓存过期时后台异步刷新，请求端完全无感。 */
 let __statusCache = { at: 0, pids: [], ports: [] };
-const __STATUS_TTL_MS = 10000;
+const __STATUS_TTL_MS = 30000;
 let __statusRefreshing = false;
 
 function dshPidsAsync() {
@@ -229,7 +229,7 @@ function statusProbeInvalidate() {
 
 /* 启动即预热一次，并每 8 秒后台刷新，保证请求路径永远是热缓存 */
 setTimeout(() => { statusProbeRefreshAsync(); }, 1500);
-let __statusWarmTimer = setInterval(() => { statusProbeRefreshAsync(); }, 8000);
+let __statusWarmTimer = setInterval(() => { statusProbeRefreshAsync(); }, 30000);
 if (__statusWarmTimer.unref) __statusWarmTimer.unref();
 
 function discoverUpstream(force = false) {

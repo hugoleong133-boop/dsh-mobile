@@ -19,7 +19,7 @@
 
 import http from 'node:http';
 import https from 'node:https';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, execFile } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { readFileSync, existsSync, writeFileSync, mkdirSync, appendFileSync, statSync, renameSync } from 'node:fs';
@@ -152,6 +152,86 @@ function listenerPorts(pids) {
  * 优先沿用上次成功的端口，这样多窗口并存时不会来回跳。
  * @returns 找到的端口，0 表示没找到
  */
+/* /__m/status 原先每次都同步跑 tasklist + netstat（Windows 上各 100~200ms），
+   而 execFileSync 会阻塞整个事件循环 —— 手机每 5 秒轮询，凡撞上探针就要等 200ms+，
+   看起来就是「延迟 300ms」。
+   现在改成：
+     - 探针全程异步（execFile + Promise），不阻塞事件循环；
+     - 请求永远读缓存立即返回（~1ms）；
+     - 缓存过期时后台异步刷新，请求端完全无感。 */
+let __statusCache = { at: 0, pids: [], ports: [] };
+const __STATUS_TTL_MS = 10000;
+let __statusRefreshing = false;
+
+function dshPidsAsync() {
+  return new Promise((resolve) => {
+    execFile(
+      'tasklist',
+      ['/FI', `IMAGENAME eq ${DSH_PROCESS}`, '/FO', 'CSV', '/NH'],
+      { encoding: 'utf8', windowsHide: true, timeout: 8000 },
+      (err, stdout) => {
+        if (err || !stdout) return resolve([]);
+        const pids = [];
+        for (const line of String(stdout).split(/\r?\n/)) {
+          const m = /^"([^"]+)","(\d+)"/.exec(line.trim());
+          if (m && m[1].toLowerCase() === DSH_PROCESS.toLowerCase()) pids.push(Number(m[2]));
+        }
+        resolve(pids);
+      },
+    );
+  });
+}
+
+function listenerPortsAsync(pids) {
+  return new Promise((resolve) => {
+    execFile(
+      'netstat',
+      ['-ano', '-p', 'TCP'],
+      { encoding: 'utf8', windowsHide: true, timeout: 8000 },
+      (err, stdout) => {
+        if (err || !stdout) return resolve([]);
+        const ports = [];
+        for (const line of String(stdout).split(/\r?\n/)) {
+          const cols = line.trim().split(/\s+/);
+          if (cols.length < 5 || cols[0] !== 'TCP') continue;
+          if (cols[3] !== 'LISTENING') continue;
+          if (!pids.includes(Number(cols[4]))) continue;
+          const port = Number(cols[1].slice(cols[1].lastIndexOf(':') + 1));
+          if (port > 0) ports.push(port);
+        }
+        resolve(ports.sort((a, b) => a - b));
+      },
+    );
+  });
+}
+
+async function statusProbeRefreshAsync() {
+  if (__statusRefreshing) return;
+  __statusRefreshing = true;
+  try {
+    const pids = await dshPidsAsync();
+    const ports = pids.length ? await listenerPortsAsync(pids) : [];
+    __statusCache = { at: Date.now(), pids, ports };
+  } catch {
+    /* 忽略，保留旧缓存 */
+  } finally {
+    __statusRefreshing = false;
+  }
+}
+
+function statusProbeCached() {
+  return __statusCache;
+}
+
+function statusProbeInvalidate() {
+  __statusCache = { at: 0, pids: [], ports: [] };
+}
+
+/* 启动即预热一次，并每 8 秒后台刷新，保证请求路径永远是热缓存 */
+setTimeout(() => { statusProbeRefreshAsync(); }, 1500);
+let __statusWarmTimer = setInterval(() => { statusProbeRefreshAsync(); }, 8000);
+if (__statusWarmTimer.unref) __statusWarmTimer.unref();
+
 function discoverUpstream(force = false) {
   const now = Date.now();
   if (!force && now - UP.lastProbe < PROBE_COOLDOWN_MS) return UP.lastProbeResult;
@@ -585,6 +665,16 @@ function handle(req, res) {
     return;
   }
   const pathname = url.pathname;
+  // 临时访问日志：排查「手机打开微信条目却显示别的页面」
+  // 临时访问日志：排查「手机打开微信条目却显示别的页面」
+  try {
+    appendFileSync(
+      path.join(HERE, 'access.log'),
+      new Date().toISOString() + ' ' + req.method + ' ' + pathname +
+      (url.search ? '?k=' + url.searchParams.get('k') : '') +
+      ' ua=' + String(req.headers['user-agent'] || '').slice(0, 40) + '\n'
+    );
+  } catch (e) {}
 
   const staticEntry = STATIC.get(pathname);
   if (staticEntry) {
@@ -610,6 +700,37 @@ function handle(req, res) {
       res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
       res.end(`dsh-mobile: 没有找到 CA 证书（certs/ca.cer）— ${err.message}\n`);
     }
+    return;
+  }
+
+  // ---------------------------------------------------------------- 微信桥
+  // 把 /__m/wx/... 转发到本机 wechat-bridge（127.0.0.1:8770）。
+  // 为什么不直接开 8770 给手机：8765 已经对手机放行，且带配对鉴权；
+  // 新增端口需要管理员权限加防火墙规则，走这里可完全避免。
+  if (pathname === '/__m/wx' || pathname.startsWith('/__m/wx/')) {
+    const sub = pathname.replace(/^\/__m\/wx/, '') || '/';
+    const targetPath = (sub.startsWith('/') ? sub : '/' + sub) + (url.search || '');
+    const upstream = http.request(
+      {
+        host: '127.0.0.1',
+        port: 8770,
+        path: targetPath,
+        method: req.method,
+        headers: Object.assign({}, req.headers, { host: '127.0.0.1:8770' }),
+      },
+      (up) => {
+        // MJPEG 是持续流，必须逐块转发，不能缓冲
+        res.writeHead(up.statusCode || 502, up.headers);
+        up.pipe(res);
+      },
+    );
+    upstream.on('error', (err) => {
+      if (!res.headersSent) {
+        res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
+      }
+      res.end(`wechat-bridge 未响应：${err.message}\n`);
+    });
+    req.pipe(upstream);
     return;
   }
 
@@ -656,13 +777,21 @@ function handle(req, res) {
 
   // 免认证的自检端点：人在外网时用来判断到底是代理挂了还是 DSH 挂了。
   // 只暴露端口与进程计数，不含 PIN、不含 cookie、不含密钥。
-  if (pathname === '/__m/status') {    // 先自愈：DSH 换端口后，第一个来查状态的请求就把上游纠正过来
-    let pids = dshPids();
-    let ports = listenerPorts(pids);
-    if (UP.port !== 0 && !ports.includes(UP.port)) {
+  if (pathname === '/__m/status') {    // 只读缓存，绝不在请求路径里做同步进程调用
+    let probe = statusProbeCached();
+    let pids = probe.pids;
+    let ports = probe.ports;
+    // 缓存过期就后台刷新，本次仍用旧值立即返回
+    if (Date.now() - probe.at > __STATUS_TTL_MS) {
+      statusProbeRefreshAsync();
+    }
+    // 只有缓存里明确「有 DSH 在跑，但不是当前上游端口」时才触发自愈
+    if (UP.port !== 0 && ports.length > 0 && !ports.includes(UP.port)) {
       discoverUpstream(true);
-      pids = dshPids();
-      ports = listenerPorts(pids);
+      statusProbeRefreshAsync();
+      probe = statusProbeCached();
+      pids = probe.pids;
+      ports = probe.ports;
     }
     const payload = {
       ok: ports.length > 0 && ports.includes(UP.port),

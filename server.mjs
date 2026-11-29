@@ -22,6 +22,7 @@ import https from 'node:https';
 import { execFileSync, execFile } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { readFileSync, existsSync, writeFileSync, mkdirSync, appendFileSync, statSync, renameSync } from 'node:fs';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -91,7 +92,36 @@ const UP = {
   lastGood: ARGS.upstreamPort > 0 ? ARGS.upstreamPort : 0,
   lastProbe: 0,
   lastProbeResult: 0,
-};
+}
+
+/* 与上游保持长连接：原来 agent:false 每次都新建 TCP，连接数一多就积累 TIME_WAIT。 */
+const UP_AGENT = new http.Agent({ keepAlive: true, maxSockets: 128, keepAliveMsecs: 15000 });
+
+/* 解压上游响应（注入 HTML 用） */
+function decodeBody(buf, encoding) {
+  const e = String(encoding || '').toLowerCase();
+  try {
+    if (e === 'gzip') return zlib.gunzipSync(buf);
+    if (e === 'deflate') return zlib.inflateSync(buf);
+    if (e === 'br') return zlib.brotliDecompressSync(buf);
+  } catch {
+    return null;
+  }
+  return buf;
+}
+
+/* 按客户端能力压缩（HTML 注入后回写） */
+function encodeBody(buf, acceptEncoding) {
+  const a = String(acceptEncoding || '');
+  if (/\bbr\b/.test(a)) {
+    try { return { body: zlib.brotliCompressSync(buf), encoding: 'br' }; } catch {}
+  }
+  if (/\bgzip\b/.test(a)) {
+    try { return { body: zlib.gzipSync(buf), encoding: 'gzip' }; } catch {}
+  }
+  return { body: buf, encoding: null };
+}
+;
 
 const autoUpstream = ARGS.upstreamPort <= 0;
 
@@ -569,7 +599,8 @@ function proxyHeaders(req) {
   if (headers.origin) headers.origin = upOrigin();
   if (headers.referer) headers.referer = String(headers.referer).replace(/^https?:\/\/[^/]+/i, upOrigin());
   headers.cookie = dshCookie();
-  headers['accept-encoding'] = 'identity';
+  // 保留客户端的 accept-encoding：压缩/图片等非 HTML 响应直接原样透传，省带宽
+  // （HTML 会在注入时自行解压再压缩，见 handleProxy）
   headers['x-forwarded-for'] = clientIp(req);
   headers['x-forwarded-host'] = req.headers.host || '';
   headers['x-forwarded-proto'] = ARGS.tlsCert ? 'https' : 'http';
@@ -598,7 +629,7 @@ function handleProxy(req, res, attempt = 1) {
     method: req.method,
     path: req.url,
     headers: proxyHeaders(req),
-    agent: false,
+    agent: UP_AGENT,
   };
 
   const upstream = http.request(options, (upRes) => {
@@ -614,11 +645,21 @@ function handleProxy(req, res, attempt = 1) {
     const chunks = [];
     upRes.on('data', (c) => chunks.push(c));
     upRes.on('end', () => {
-      let html = Buffer.concat(chunks).toString('utf8');
+      const raw = Buffer.concat(chunks);
+      const decoded = decodeBody(raw, upRes.headers['content-encoding']);
+      if (decoded === null) {
+        // 解压失败：原样返回，避免吐出半截内容
+        res.writeHead(upRes.statusCode || 502, upRes.headers);
+        res.end(raw);
+        return;
+      }
+      let html = decoded.toString('utf8');
       html = injectHead(html);
-      const body = Buffer.from(html, 'utf8');
+      const packed = encodeBody(Buffer.from(html, 'utf8'), req.headers['accept-encoding']);
+      const body = packed.body;
       const headers = { ...upRes.headers };
-      delete headers['content-encoding'];
+      if (packed.encoding) headers['content-encoding'] = packed.encoding;
+      else delete headers['content-encoding'];
       delete headers['content-length'];
       // 上游是 chunked；注入后我们给出确切长度，两者不能同时出现
       delete headers['transfer-encoding'];

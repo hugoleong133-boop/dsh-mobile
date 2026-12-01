@@ -197,7 +197,7 @@ html,body{margin:0;height:100%;background:#111;font:14px -apple-system,sans-seri
 #bar button.on{background:#3b5bff;border-color:#3b5bff;color:#fff;font-weight:600}
 #bar button.mode.on{background:#e0552b;border-color:#e0552b}
 #wrap{position:absolute;top:53px;left:0;right:0;bottom:0;overflow:hidden;background:#000;touch-action:none}
-#view{position:absolute;left:0;top:0;width:100%;height:100%;border:0;transform-origin:0 0;will-change:transform}
+#view{position:absolute;left:0;top:0;width:100%;height:100%;border:0}
 #grab{position:absolute;left:0;top:0;right:0;bottom:0;display:none;touch-action:none}
 body.zoom #grab{display:block}
 #cur{position:absolute;left:-100px;top:-100px;width:26px;height:26px;pointer-events:none;z-index:99999;
@@ -225,9 +225,7 @@ var grab = document.getElementById('grab');
 var cur = document.getElementById('cur');
 var bar = document.getElementById('bar');
 var modeBtn = document.getElementById('modeBtn');
-var fitBtn = document.getElementById('fitBtn');
 
-// 屏幕切换
 bar.addEventListener('click', function (e) {
   var b = e.target.closest('button'); if (!b || !b.getAttribute('data-m')) return;
   Array.prototype.forEach.call(bar.querySelectorAll('button[data-m]'), function (x) { x.classList.remove('on'); });
@@ -238,41 +236,43 @@ bar.addEventListener('click', function (e) {
   });
 });
 
-// 缩放与平移状态
+// 缩放：直接改 iframe 元素尺寸（不用 transform），保证 noVNC 点击坐标精确
 var sc = 1, tx = 0, ty = 0;
-var startDist = 0, startScale = 1, startMid = null, startT = null;
+var startDist = 0, startScale = 1, startT = null;
 function apply() {
-  fv.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + sc + ')';
+  var bw = wrap.clientWidth, bh = wrap.clientHeight;
+  fv.style.width = (bw * sc) + 'px';
+  fv.style.height = (bh * sc) + 'px';
+  fv.style.left = tx + 'px';
+  fv.style.top = ty + 'px';
 }
 function clamp() {
   sc = Math.max(0.6, Math.min(6, sc));
-  var w = wrap.clientWidth * sc, h = wrap.clientHeight * sc;
-  tx = Math.min(0, Math.max(wrap.clientWidth - w, tx));
-  ty = Math.min(0, Math.max(wrap.clientHeight - h, ty));
-  if (w <= wrap.clientWidth) tx = (wrap.clientWidth - w) / 2;
-  if (h <= wrap.clientHeight) ty = (wrap.clientHeight - h) / 2;
+  var bw = wrap.clientWidth, bh = wrap.clientHeight;
+  var w = bw * sc, h = bh * sc;
+  tx = Math.min(0, Math.max(bw - w, tx));
+  ty = Math.min(0, Math.max(bh - h, ty));
+  if (w <= bw) tx = (bw - w) / 2;
+  if (h <= bh) ty = (bh - h) / 2;
 }
 function dist(a, b) { var dx = a.clientX - b.clientX, dy = a.clientY - b.clientY; return Math.sqrt(dx*dx+dy*dy); }
 function mid(a, b) { return { x:(a.clientX+b.clientX)/2, y:(a.clientY+b.clientY)/2 }; }
 
 grab.addEventListener('touchstart', function (e) {
   e.preventDefault();
-  if (e.touches.length >= 2) {
-    startDist = dist(e.touches[0], e.touches[1]); startScale = sc; startMid = mid(e.touches[0], e.touches[1]);
-  } else if (e.touches.length === 1) {
-    startT = { x: e.touches[0].clientX, y: e.touches[0].clientY, tx: tx, ty: ty };
-  }
+  if (e.touches.length >= 2) { startDist = dist(e.touches[0], e.touches[1]); startScale = sc; }
+  else if (e.touches.length === 1) { startT = { x:e.touches[0].clientX, y:e.touches[0].clientY, tx:tx, ty:ty }; }
 }, { passive:false });
 
 grab.addEventListener('touchmove', function (e) {
   e.preventDefault();
   if (e.touches.length >= 2 && startDist > 0) {
     var d = dist(e.touches[0], e.touches[1]);
+    var rect = wrap.getBoundingClientRect();
+    var m = mid(e.touches[0], e.touches[1]);
+    var px = m.x - rect.left, py = m.y - rect.top;
     var old = sc;
     sc = startScale * (d / startDist);
-    var m = mid(e.touches[0], e.touches[1]);
-    var rect = wrap.getBoundingClientRect();
-    var px = m.x - rect.left, py = m.y - rect.top;
     tx = px - (px - tx) * (sc / old);
     ty = py - (py - ty) * (sc / old);
     clamp(); apply();
@@ -283,27 +283,32 @@ grab.addEventListener('touchmove', function (e) {
   }
 }, { passive:false });
 
-grab.addEventListener('touchend', function (e) {
-  if (e.touches.length === 0) { startDist = 0; startT = null; }
-}, { passive:false });
+grab.addEventListener('touchend', function (e) { if (e.touches.length === 0) { startDist = 0; startT = null; } }, { passive:false });
+// 双击缩放
+var lastTap = 0;
+grab.addEventListener('click', function (e) {
+  var now = Date.now();
+  if (now - lastTap < 300) {
+    if (sc < 1.5) { sc = 2.5; } else { sc = 1; tx = 0; ty = 0; }
+    clamp(); apply();
+  }
+  lastTap = now;
+});
 
 function setZoom(on) {
   document.body.classList.toggle('zoom', on);
   document.body.classList.toggle('mouse', !on);
   modeBtn.textContent = on ? '👆 缩放模式' : '🖱 鼠标模式';
   modeBtn.classList.toggle('on', on);
-  if (!on) { sc = 1; tx = 0; ty = 0; apply(); cur.style.display = 'block'; }
-  else { cur.style.display = 'none'; }
+  if (on) cur.style.display = 'none'; else { cur.style.display = 'block'; }
 }
 modeBtn.addEventListener('click', function () { setZoom(!document.body.classList.contains('zoom')); });
-fitBtn.addEventListener('click', function () { sc = 1; tx = 0; ty = 0; apply(); });
+document.getElementById('fitBtn').addEventListener('click', function () { sc = 1; tx = 0; ty = 0; apply(); });
 
-// 鼠标模式：自绘箭头跟随触点
 function moveCur(x, y) {
   var r = wrap.getBoundingClientRect();
-  cur.style.left = (x + r.left) + 'px';
-  cur.style.top = (y + r.top) + 'px';
-  cur.style.display = 'block';
+  cur.style.left = (x + r.left - r.left) + 'px';
+  cur.style.top = (y) + 'px';
 }
 function bindCur() {
   try {
@@ -318,13 +323,15 @@ function bindCur() {
       d.addEventListener(n, function (ev) {
         if (document.body.classList.contains('zoom')) return;
         var t = ev.touches && ev.touches[0] ? ev.touches[0] : ev;
-        moveCur(t.clientX || 0, t.clientY || 0);
+        var fr = fv.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
+        moveCur((t.clientX || 0) + (fr.left - wr.left), (t.clientY || 0) + (fr.top - wr.top));
       }, true);
     });
   } catch (e) {}
 }
-fv.addEventListener('load', function () { bindCur(); setZoom(document.body.classList.contains('zoom')); });
+fv.addEventListener('load', function () { bindCur(); apply(); });
 setInterval(bindCur, 1200);
+apply();
 </script></body></html>`;
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
     res.end(html); return;

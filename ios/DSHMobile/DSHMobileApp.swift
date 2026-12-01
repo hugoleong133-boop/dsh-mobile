@@ -42,12 +42,11 @@ struct DSHMobileApp: App {
 final class AudioSessionManager {
     static let shared = AudioSessionManager()
     private var routeObserver: NSObjectProtocol?
-    private var configured = false
     private var lastHandled = Date.distantPast
+    private var recording = false
 
     func start() {
-        configureOnce()
-
+        applyPlayback()
         routeObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.routeChangeNotification,
             object: nil,
@@ -57,11 +56,30 @@ final class AudioSessionManager {
         }
     }
 
-    /// 启动时配置一次：分类 -> 采样率 -> 激活。此后再不调用。
-    private func configureOnce() {
-        guard !configured else { return }
-        configured = true
+    /// 播放态：.playback + A2DP。
+    /// 关键点：**不用 .playAndRecord**。playAndRecord 为了同时要麦克风，
+    /// 会强迫蓝牙走 HFP（8–16 kHz 窄带），播放 TTS 就是「炸音」——
+    /// 这正是加了 A2DP 仍无效的原因。playback 是纯输出，稳定走 A2DP。
+    /// 另外 .playback 不受静音键影响，TTS 静音键下照样出声。
+    func applyPlayback() {
+        recording = false
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playback, mode: .default,
+                                    options: [.allowBluetoothA2DP, .mixWithOthers])
+        } catch {
+            try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        }
+        try? session.setPreferredSampleRate(48000)
+        try? session.setPreferredIOBufferDuration(0.01)
+        try? session.setActive(true)
+    }
 
+    /// 录音态：只有在网页真正请求麦克风时才切到 playAndRecord。
+    /// 此时允许 HFP（蓝牙麦克风可用），录制结束立刻切回 playback。
+    func beginRecording() {
+        guard !recording else { return }
+        recording = true
         let session = AVAudioSession.sharedInstance()
         let preferred: AVAudioSession.CategoryOptions = [
             .allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker, .mixWithOthers
@@ -77,15 +95,30 @@ final class AudioSessionManager {
         try? session.setPreferredSampleRate(48000)
         try? session.setPreferredIOBufferDuration(0.01)
         try? session.setActive(true)
+
+        // 兜底：180 秒内未收到结束信号，自动恢复播放配置，避免一直停在窄带
+        DispatchQueue.main.asyncAfter(deadline: .now() + 180) { [weak self] in
+            guard let self, self.recording else { return }
+            self.applyPlayback()
+        }
     }
 
-    /// 路由变化（插拔耳机、连车载、蓝牙握手完成）：只重新声明采样率。
-    /// 不碰 setCategory / setActive，避免自触发死循环。
+    func endRecording() {
+        guard recording else { return }
+        applyPlayback()
+    }
+
+    /// 路由变化只重新声明采样率，绝不改 category / setActive（会自触发死循环）
     private func handleRouteChange() {
         let now = Date()
         guard now.timeIntervalSince(lastHandled) >= 2.0 else { return }
         lastHandled = now
         try? AVAudioSession.sharedInstance().setPreferredSampleRate(48000)
+        // 播放态下路由变了（插入耳机/连车载），重新激活一次是安全的：
+        // 这里不用 setCategory，所以不会触发回调风暴。
+        if !recording {
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
     }
 }
 

@@ -832,6 +832,7 @@ struct WebContainer: UIViewRepresentable {
         let controller = config.userContentController
         controller.add(context.coordinator, name: "dshmSave")
         controller.add(context.coordinator, name: "dshmPing")
+        controller.add(context.coordinator, name: "dshmMicEnd")
         controller.addUserScript(WKUserScript(
             source: Self.bootstrapJS,
             injectionTime: .atDocumentStart,
@@ -858,6 +859,7 @@ struct WebContainer: UIViewRepresentable {
         coordinator.stopPinging()
         view.configuration.userContentController.removeScriptMessageHandler(forName: "dshmSave")
         view.configuration.userContentController.removeScriptMessageHandler(forName: "dshmPing")
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "dshmMicEnd")
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler,
@@ -897,6 +899,10 @@ struct WebContainer: UIViewRepresentable {
             let samePage = !trustedHost.isEmpty && host == trustedHost
             switch type {
             case .microphone, .cameraAndMicrophone:
+                if samePage {
+                    // 网页要录音：此时才切到 playAndRecord，让蓝牙麦克风可用
+                    AudioSessionManager.shared.beginRecording()
+                }
                 decisionHandler(samePage ? .grant : .deny)
             default:
                 decisionHandler(.prompt)
@@ -1235,6 +1241,12 @@ struct WebContainer: UIViewRepresentable {
 
         func userContentController(_ userContentController: WKUserContentController,
                                    didReceive message: WKScriptMessage) {
+            if message.name == "dshmMicEnd" {
+                // 网页录音结束：切回 playback，避免蓝牙一直停在窄带 HFP
+                AudioSessionManager.shared.endRecording()
+                return
+            }
+
             if message.name == "dshmPing" {
                 let value = (message.body as? NSNumber)?.intValue ?? -1
                 parent.onLatency(value >= 0 ? value : nil)

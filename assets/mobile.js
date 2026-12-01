@@ -309,6 +309,44 @@
   })();
 
 
+  // ---------------------------------------------------------------- 录音结束通知
+  //
+  // 原生侧只有在网页真正请求麦克风时才把音频会话切到 playAndRecord，
+  // 录音结束必须切回 playback —— 否则蓝牙会一直停在 HFP 窄带，
+  // 之后播放 TTS 就会「炸音」。
+  // 这里包装 getUserMedia，在音轨 ended 或被 stop() 时通知原生。
+  (() => {
+    const post = () => {
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.dshmMicEnd) {
+          window.webkit.messageHandlers.dshmMicEnd.postMessage(1);
+        }
+      } catch (e) { /* 非 App 环境忽略 */ }
+    };
+
+    const md = navigator.mediaDevices;
+    if (md && typeof md.getUserMedia === 'function') {
+      const orig = md.getUserMedia.bind(md);
+      md.getUserMedia = function (constraints) {
+        return orig(constraints).then((stream) => {
+          try {
+            stream.getTracks().forEach((track) => {
+              track.addEventListener('ended', post);
+            });
+          } catch (e) {}
+          return stream;
+        });
+      };
+    }
+
+    // 很多录音实现是调 track.stop()，它不会触发 ended 事件
+    if (typeof MediaStreamTrack !== 'undefined' && MediaStreamTrack.prototype && MediaStreamTrack.prototype.stop) {
+      const origStop = MediaStreamTrack.prototype.stop;
+      MediaStreamTrack.prototype.stop = function () {
+        try { origStop.call(this); } finally { post(); }
+      };
+    }
+  })();
   // ---------------------------------------------------------------- 语音面板几何诊断
   //
   // 「按住说话」面板是 bairen-persona 插件画的，几何由 composerBox() 每帧决定。

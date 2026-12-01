@@ -113,7 +113,10 @@ function startFfmpeg() {
   const args = [
     '-hide_banner', '-loglevel', 'error',
     '-probesize', '10M',
-    '-f', 'gdigrab', '-framerate', String(FPS), '-i', 'desktop',
+    '-f', 'gdigrab', '-framerate', String(FPS),
+    '-offset_x', String(Number(process.env.RC_SX || 0)), '-offset_y', String(Number(process.env.RC_SY || 0)),
+    '-video_size', `${Number(process.env.RC_SW || 1920)}x${Number(process.env.RC_SH || 1080)}`,
+    '-i', 'desktop',
     '-vf', `scale=${W}:-2,format=yuv420p`,
     // 无 B 帧 + 零延迟：Safari 的 WebCodecs 对带 B 帧的流会报 Decoder failure
     '-c:v', 'libx264',

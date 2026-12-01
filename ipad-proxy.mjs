@@ -182,7 +182,8 @@ const server = https.createServer({ cert, key }, (req, res) => {
   if (url.pathname === '/vnc/') {
     const q = new URLSearchParams({
       autoconnect: '1', resize: 'scale', encrypt: '1', show_dot: '0',
-      quality: '4', compression: '9',
+      quality: (url.searchParams.get('q') || '4'),
+      compression: (url.searchParams.get('c') || '9'),
       reconnect: '1', reconnect_delay: '1000', path: 'vnc/ws', password: VNC_PASS,
     });
     const src = '/vnc/vnc.html?' + q.toString();

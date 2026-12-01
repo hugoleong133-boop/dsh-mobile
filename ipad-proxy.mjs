@@ -22,6 +22,8 @@ const UPSTREAM = { host: '127.0.0.1', port: Number(process.env.IPAD_UPSTREAM_POR
 const DBG = path.join(HERE, 'ipad-dbg.jsonl');
 const NOVNC_DIR = path.join(HERE, 'novnc');
 const TVNSERVER = 'C:\\Program Files\\TightVNC\\tvnserver.exe';
+const PYTHON = 'C:\\Users\\14299\\AppData\\Local\\Programs\\Python\\Python312\\python.exe';
+const DESK_KEY = path.join(HERE, 'desk-key.py');
 let VNC_PASS = '';
 try { VNC_PASS = fs.readFileSync(path.join(HERE, 'vnc-pass.txt'), 'utf8').trim(); } catch {}
 const PYMOBILEDEVICE3 = process.env.PYMOBILEDEVICE3 ||
@@ -201,6 +203,11 @@ html,body{margin:0;height:100%;background:#111;font:14px -apple-system,sans-seri
 #view{position:absolute;left:0;top:0;width:100%;height:100%;border:0}
 #grab{position:absolute;left:0;top:0;right:0;bottom:0;display:none;touch-action:none}
 body.zoom #grab{display:block}
+#kbwrap{position:absolute;left:0;right:0;bottom:0;display:none;background:#1b1b1f;padding:6px;z-index:20}
+body.kb #kbwrap{display:block}
+#kbin{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #3a3a42;background:#111;color:#eee;font-size:16px;outline:none}
+#kbkeys{display:flex;gap:6px;margin-top:6px;overflow-x:auto}
+#kbkeys button{flex:0 0 auto;padding:8px 12px;border-radius:8px;border:1px solid #3a3a42;background:#2a2a30;color:#ddd;font-size:14px}
 #cur{position:absolute;left:-100px;top:-100px;width:26px;height:26px;pointer-events:none;z-index:99999;
      background:url("${curSvg}") no-repeat;background-size:26px 26px;display:none}
 </style></head><body class="zoom">
@@ -212,11 +219,13 @@ body.zoom #grab{display:block}
 <button data-m="display" data-n="2">屏3</button>
 <button id="modeBtn" class="mode on">👆 缩放模式</button>
 <button id="fitBtn" class="mode">⤢ 适配</button>
+<button id="kbBtn" class="mode">⌨ 键盘</button>
 </div>
 <div id="wrap">
   <iframe id="view" src="${src}"></iframe>
   <div id="grab"></div>
   <div id="cur"></div>
+<div id="kbwrap"><textarea id="kbin" rows="1" placeholder="在此输入，回车/退格同步到远端"></textarea><div id="kbkeys"><button data-k="ENTER">↵ 回车</button><button data-k="BACKSPACE">⌫ 退格</button><button data-k="TAB">⇥ Tab</button><button data-k="ESC">Esc</button><button data-k="LEFT">←</button><button data-k="UP">↑</button><button data-k="DOWN">↓</button><button data-k="RIGHT">→</button></div></div>
 </div>
 <script>
 var base = ${JSON.stringify(src)};
@@ -340,9 +349,52 @@ function bindCur() {
 fv.addEventListener('load', function () { bindCur(); apply(); });
 setInterval(bindCur, 1200);
 apply();
+document.getElementById('kbBtn').addEventListener('click', function () {
+  var on = !document.body.classList.contains('kb');
+  document.body.classList.toggle('kb', on);
+  if (on) { setTimeout(function () { document.getElementById('kbin').focus(); }, 30); }
+});
+var kbin = document.getElementById('kbin');
+var prevLen = 0;
+function sendK(mode, arg) {
+  var body = mode === 'text' ? { text: arg } : { key: arg };
+  fetch('/vnc/key', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body) }).catch(function () {});
+}
+kbin.addEventListener('input', function () {
+  var v = kbin.value;
+  if (v.length > prevLen) { sendK('text', v.slice(prevLen)); }
+  else if (v.length < prevLen) { for (var i = 0; i < prevLen - v.length; i++) sendK('key', 'BACKSPACE'); }
+  prevLen = v.length;
+});
+document.getElementById('kbkeys').addEventListener('click', function (e) {
+  var b = e.target.closest('button'); if (!b) return;
+  sendK('key', b.getAttribute('data-k'));
+  document.getElementById('kbin').focus();
+});
 </script></body></html>`;
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
     res.end(html); return;
+  }
+
+  if (url.pathname === '/vnc/key' && req.method === 'POST') {
+    const parts = [];
+    req.on('data', (c) => parts.push(c));
+    req.on('end', () => {
+      let j = {};
+      try { j = JSON.parse(Buffer.concat(parts).toString() || '{}'); } catch {}
+      let a = null;
+      if (typeof j.text === 'string' && j.text.length) a = ['text', j.text];
+      else if (typeof j.key === 'string' && j.key.length) a = ['key', j.key];
+      if (a) {
+        try {
+          const cp = spawn(PYTHON, [DESK_KEY, a[0], a[1]], { windowsHide: true, stdio: 'ignore' });
+          cp.on('exit', (code) => dbg({ deskKey: { mode: a[0], code } }));
+        } catch (e) { dbg({ deskKey: { err: String(e) } }); }
+      }
+      res.writeHead(204); res.end();
+    });
+    return;
   }
 
   if (url.pathname.startsWith('/vnc/') && url.pathname !== '/vnc/ws' && url.pathname !== '/vnc/select') {

@@ -195,6 +195,12 @@ cv.addEventListener('wheel',function(e){ e.preventDefault(); send({t:'w',d:e.del
 
 const server = https.createServer({ cert, key }, (req, res) => {
   const url = new URL(req.url, `https://${req.headers.host || 'x'}`);
+  try { console.log(`[req] ${req.method} ${url.pathname} ua=${String(req.headers['user-agent'] || '').slice(0, 40)} auth=${authed(req)}`); } catch {}
+  // 跨端同步 App 的延迟探针：必须有，否则一直「连接中」
+  if (url.pathname === '/__m/status') {
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(JSON.stringify({ ok: true })); return;
+  }
   if (url.pathname === '/') {
     if (!authed(req)) {
       if (url.searchParams.get('k') === PIN) {

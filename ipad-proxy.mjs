@@ -185,44 +185,69 @@ const server = https.createServer({ cert, key }, (req, res) => {
       reconnect: '1', reconnect_delay: '1000', path: 'vnc/ws', password: VNC_PASS,
     });
     const src = '/vnc/vnc.html?' + q.toString();
-    const html = [
-      '<!doctype html><html><head><meta charset="utf-8">',
-      '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">',
-      '<title>电脑桌面</title><style>',
-      'html,body{margin:0;height:100%;background:#111;font:14px -apple-system,sans-serif}',
-      '#bar{display:flex;gap:6px;padding:8px;background:#1b1b1f;overflow-x:auto;-webkit-overflow-scrolling:touch}',
-      '#bar button{flex:0 0 auto;padding:8px 14px;border-radius:8px;border:1px solid #3a3a42;background:#2a2a30;color:#ddd;font-size:14px}',
-      '#bar button.on{background:#3b5bff;border-color:#3b5bff;color:#fff;font-weight:600}',
-      '#view{width:100%;height:calc(100% - 53px);border:0;display:block}',
-      '</style></head><body>',
-      '<div id="bar">',
-      '<button data-m="full">全部三屏</button>',
-      '<button data-m="primary" class="on">主屏</button>',
-      '<button data-m="display" data-n="0">屏1</button>',
-      '<button data-m="display" data-n="1">屏2</button>',
-      '<button data-m="display" data-n="2">屏3</button>',
-      '</div>',
-      '<iframe id="view" src="' + src + '"></iframe>',
-      '<script>var base=' + JSON.stringify(src) + ';',
-      'var bar=document.getElementById("bar");',
-      'bar.addEventListener("click",function(e){var b=e.target.closest("button");if(!b)return;',
-      'Array.prototype.forEach.call(bar.querySelectorAll("button"),function(x){x.classList.remove("on")});',
-      'b.classList.add("on");',
-      'var m=b.getAttribute("data-m"),n=b.getAttribute("data-n");',
-      'fetch("/vnc/select?mode="+m+(n!==null?"&n="+n:"")).then(function(){',
-      'var v=document.getElementById("view");v.src=base+"&_="+Date.now();});});',
-      'var fv=document.getElementById("view");',
-      'function fixcur(){try{var d=fv.contentDocument;if(!d||!d.head)return;',
-      'if(d.getElementById("dsh-cur"))return;',
-      'var s=d.createElement("style");s.id="dsh-cur";',
-      's.textContent="html,body,canvas,#screen{cursor:default !important}";',
-      'd.head.appendChild(s);}catch(e){}}',
-      'fv.addEventListener("load",fixcur);setInterval(fixcur,1500);',
-      '</script></body></html>'
-    ].join('');
+    const curSvg = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24"><path d="M4 2 L4 20 L9 15 L12.5 22 L15 21 L11.5 14 L18 14 Z" fill="#ffffff" stroke="#000000" stroke-width="1.4" stroke-linejoin="round"/></svg>');
+    const html = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>电脑桌面</title><style>
+html,body{margin:0;height:100%;background:#111;font:14px -apple-system,sans-serif;overflow:hidden}
+#bar{display:flex;gap:6px;padding:8px;background:#1b1b1f;overflow-x:auto;-webkit-overflow-scrolling:touch}
+#bar button{flex:0 0 auto;padding:8px 14px;border-radius:8px;border:1px solid #3a3a42;background:#2a2a30;color:#ddd;font-size:14px}
+#bar button.on{background:#3b5bff;border-color:#3b5bff;color:#fff;font-weight:600}
+#view{width:100%;height:calc(100% - 53px);border:0;display:block}
+#cur{position:fixed;left:-100px;top:-100px;width:26px;height:26px;pointer-events:none;z-index:99999;
+     background:url("${curSvg}") no-repeat;background-size:26px 26px;display:none}
+</style></head><body>
+<div id="bar">
+<button data-m="full">全部三屏</button>
+<button data-m="primary" class="on">主屏</button>
+<button data-m="display" data-n="0">屏1</button>
+<button data-m="display" data-n="1">屏2</button>
+<button data-m="display" data-n="2">屏3</button>
+</div>
+<iframe id="view" src="${src}"></iframe>
+<div id="cur"></div>
+<script>
+var base = ${JSON.stringify(src)};
+var bar = document.getElementById('bar');
+bar.addEventListener('click', function (e) {
+  var b = e.target.closest('button'); if (!b) return;
+  Array.prototype.forEach.call(bar.querySelectorAll('button'), function (x) { x.classList.remove('on'); });
+  b.classList.add('on');
+  var m = b.getAttribute('data-m'), n = b.getAttribute('data-n');
+  fetch('/vnc/select?mode=' + m + (n !== null ? '&n=' + n : '')).then(function () {
+    var v = document.getElementById('view'); v.src = base + '&_=' + Date.now();
+  });
+});
+var fv = document.getElementById('view');
+var cur = document.getElementById('cur');
+function moveCur(x, y) {
+  var r = fv.getBoundingClientRect();
+  cur.style.left = (x + r.left) + 'px';
+  cur.style.top = (y + r.top) + 'px';
+  cur.style.display = 'block';
+}
+function bindCur() {
+  try {
+    var d = fv.contentDocument; if (!d) return;
+    if (d.getElementById('dsh-cur')) return;
+    var st = d.createElement('style'); st.id = 'dsh-cur';
+    st.textContent = 'html,body,canvas,#screen{cursor:none !important}';
+    d.head.appendChild(st);
+    ['pointermove', 'pointerdown', 'pointerup', 'touchstart', 'touchmove'].forEach(function (n) {
+      d.addEventListener(n, function (ev) {
+        var t = ev.touches && ev.touches[0] ? ev.touches[0] : ev;
+        moveCur(t.clientX || 0, t.clientY || 0);
+      }, true);
+    });
+  } catch (e) {}
+}
+fv.addEventListener('load', bindCur);
+setInterval(bindCur, 1200);
+</script></body></html>`;
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
     res.end(html); return;
   }
+
   if (url.pathname.startsWith('/vnc/') && url.pathname !== '/vnc/ws' && url.pathname !== '/vnc/select') {
     let rel = decodeURIComponent(url.pathname.slice('/vnc/'.length));
     if (!rel || rel.endsWith('/')) rel += 'vnc.html';

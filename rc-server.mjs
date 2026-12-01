@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CERT_DIR = path.join(HERE, 'certs.off');
 const PORT = Number(process.env.RC_PORT || 8091);
-const FFMPEG = process.env.FFMPEG || 'ffmpeg';
+const FFMPEG = process.env.FFMPEG || 'C:\\\\Users\\\\14299\\\\AppData\\\\Local\\\\Microsoft\\\\WinGet\\\\Packages\\\\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\\\\ffmpeg-9.0.2-full_build\\\\bin\\\\ffmpeg.exe';
 const W = Number(process.env.RC_W || 1600);
 const H = Number(process.env.RC_H || 900);
 const FPS = Number(process.env.RC_FPS || 30);
@@ -114,15 +114,20 @@ function startFfmpeg() {
     '-hide_banner', '-loglevel', 'error',
     '-probesize', '10M',
     '-f', 'gdigrab', '-framerate', String(FPS), '-i', 'desktop',
-    '-vf', `scale=${W}:-2`,
-    '-c:v', 'h264_mf',
+    '-vf', `scale=${W}:-2,format=yuv420p`,
+    // 无 B 帧 + 零延迟：Safari 的 WebCodecs 对带 B 帧的流会报 Decoder failure
+    '-c:v', 'libx264',
+    '-preset', 'ultrafast', '-tune', 'zerolatency',
+    '-profile:v', 'baseline',
+    '-x264-params', `aud=1:repeat-headers=1:bframes=0:keyint=${FPS}:scenecut=0`,
     '-b:v', BITRATE, '-g', String(FPS),
-    '-bsf:v', 'h264_metadata=aud=insert',
     '-f', 'h264', 'pipe:1',
   ];
-  ff = spawn(FFMPEG, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  ff = spawn(FFMPEG, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   ff.stdout.on('data', parseChunk);
-  ff.on('exit', () => { ff = null; setTimeout(() => { if (!ff) startFfmpeg(); }, 1500); });
+  ff.stderr.on('data', (d) => { try { fs.appendFileSync(path.join(HERE, 'rc-ff.log'), d); } catch {} });
+  ff.on('error', (e) => { try { fs.appendFileSync(path.join(HERE, 'rc-ff.log'), 'SPAWN ERROR ' + e + '\n'); } catch {} });
+  ff.on('exit', (code) => { try { fs.appendFileSync(path.join(HERE, 'rc-ff.log'), 'EXIT ' + code + '\n'); } catch {} ff = null; setTimeout(() => { if (!ff) startFfmpeg(); }, 1500); });
 }
 
 // ---------- 极简 WebSocket ----------

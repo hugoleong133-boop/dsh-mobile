@@ -95,6 +95,8 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none
 #st{position:fixed;left:8px;top:8px;color:#0f0;font:12px monospace;background:#0008;padding:4px 8px;border-radius:6px;z-index:9}
 </style></head><body>
 <video id="v" autoplay playsinline muted></video><div id="st">连接中…</div>
+<div id="lk" style="display:none;position:fixed;left:0;right:0;top:44px;text-align:center;color:#ffb300;font:14px -apple-system;background:#000a;padding:8px;z-index:10">电脑已锁屏：请先在电脑上解锁（或用 UU 远程输入密码），锁屏状态无法点击</div>
+<script>setInterval(function(){fetch("/lockstate").then(function(r){return r.json()}).then(function(j){document.getElementById("lk").style.display=j.locked?"block":"none";}).catch(function(){})},2000);</script>
 <script>
 var st=document.getElementById('st'), v=document.getElementById('v');
 var pc=new RTCPeerConnection({iceServers:[]});
@@ -143,6 +145,16 @@ async def index(request):
         return web.Response(status=403, text="need ?k=" + PIN)
     return web.Response(text=PAGE, content_type="text/html", headers={"Cache-Control": "no-store"})
 
+def is_locked():
+    try:
+        out = subprocess.run(["tasklist","/FI","IMAGENAME eq LogonUI.exe","/NH"],capture_output=True,text=True,creationflags=0x08000000).stdout
+        return "LogonUI" in out
+    except Exception:
+        return False
+
+async def lockstate(request):
+    return web.json_response({"locked": is_locked()})
+
 async def status(request):
     return web.json_response({"ok": True})
 
@@ -190,6 +202,7 @@ def main():
     app = web.Application()
     app.router.add_get("/", index)
     app.router.add_get("/__m/status", status)
+    app.router.add_get("/lockstate", lockstate)
     app.router.add_post("/offer", offer)
     app.on_shutdown.append(on_shutdown)
     ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)

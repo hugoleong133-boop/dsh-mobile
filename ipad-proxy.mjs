@@ -62,6 +62,33 @@ function runHid(args) {
   return cliQueue;
 }
 
+// 常驻 session：媒体流只开一次，之后每次手势只写一行，延迟从 ~2.5s 降到毫秒级
+let sessionProc = null;
+function ensureSession() {
+  if (sessionProc && !sessionProc.killed && sessionProc.exitCode === null) return sessionProc;
+  const p = spawn(
+    PYMOBILEDEVICE3,
+    ['developer', 'core-device', 'universal-hid-service', 'session'],
+    { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] }
+  );
+  p.on('exit', (code) => { dbg({ session: { exit: code } }); if (sessionProc === p) sessionProc = null; });
+  p.on('error', (e) => { dbg({ session: { err: String(e) } }); if (sessionProc === p) sessionProc = null; });
+  sessionProc = p;
+  dbg({ session: { start: true } });
+  return p;
+}
+function sendGesture(line) {
+  const started = Date.now();
+  const p = ensureSession();
+  try {
+    p.stdin.write(line + '\n');
+    dbg({ gesture: { line, ms: Date.now() - started } });
+  } catch (e) {
+    sessionProc = null;
+    dbg({ gesture: { line, err: String(e) } });
+  }
+}
+
 const DBG_JS = `(function(){
   var post=function(o){try{fetch('/__dbg',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(o)})}catch(e){}};
   post({t:'load',pe:('PointerEvent' in window),mt:navigator.maxTouchPoints,secure:window.isSecureContext,vw:innerWidth,vh:innerHeight});
@@ -124,10 +151,9 @@ const server = https.createServer({ cert, key }, (req, res) => {
             const dy = gesture.ly - gesture.y;
             const dist = Math.sqrt(dx * dx + dy * dy);
             if (dist < 2500) {
-              runHid(['developer', 'core-device', 'universal-hid-service', 'tap', String(gesture.x), String(gesture.y)]);
+              sendGesture(`tap ${gesture.x} ${gesture.y}`);
             } else {
-              runHid(['developer', 'core-device', 'universal-hid-service', 'drag',
-                String(gesture.x), String(gesture.y), String(gesture.lx), String(gesture.ly)]);
+              sendGesture(`drag ${gesture.x} ${gesture.y} ${gesture.lx} ${gesture.ly}`);
             }
             gesture = null;
           }
@@ -187,4 +213,8 @@ server.on('upgrade', (req, socket, head) => {
 });
 server.on('clientError', (e, s) => { try { s.destroy(); } catch {} });
 
-server.listen(PORT, '0.0.0.0', () => console.log(`[ipad-proxy] :${PORT} -> ${UPSTREAM.host}:${UPSTREAM.port} PIN=${PIN}`));
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`[ipad-proxy] :${PORT} -> ${UPSTREAM.host}:${UPSTREAM.port} PIN=${PIN}`);
+  // 预热常驻 session，避免第一次点击还要等隧道建立
+  try { ensureSession(); } catch {}
+});

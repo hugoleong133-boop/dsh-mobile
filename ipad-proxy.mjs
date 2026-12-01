@@ -162,6 +162,7 @@ const server = https.createServer({ cert, key }, (req, res) => {
   if (url.pathname === '/vnc' || url.pathname === '/vnc/') {
     const q = new URLSearchParams({
       autoconnect: '1', resize: 'scale', reconnect: '1', reconnect_delay: '1000', encrypt: '1',
+      show_dot_cursor: '1',
       path: 'vnc/ws', password: VNC_PASS,
     });
     res.writeHead(302, { location: '/vnc/vnc.html?' + q.toString() });

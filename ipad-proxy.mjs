@@ -161,7 +161,7 @@ const server = https.createServer({ cert, key }, (req, res) => {
   // —— VNC（Windows 桌面）——
   if (url.pathname === '/vnc' || url.pathname === '/vnc/') {
     const q = new URLSearchParams({
-      autoconnect: '1', resize: 'scale', reconnect: '1', reconnect_delay: '1000',
+      autoconnect: '1', resize: 'scale', reconnect: '1', reconnect_delay: '1000', encrypt: '1',
       path: 'vnc/ws', password: VNC_PASS,
     });
     res.writeHead(302, { location: '/vnc/vnc.html?' + q.toString() });
@@ -257,13 +257,16 @@ server.on('upgrade', (req, socket, head) => {
     const accept = crypto.createHash('sha1')
       .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
       .digest('base64');
-    socket.write(
-      'HTTP/1.1 101 Switching Protocols\r\n' +
+    // 只有客户端主动请求了子协议才回显；noVNC 默认不请求，
+    // 若服务端擅自返回 Sec-WebSocket-Protocol，浏览器会判定握手失败。
+    let resp = 'HTTP/1.1 101 Switching Protocols\r\n' +
       'Upgrade: websocket\r\n' +
       'Connection: Upgrade\r\n' +
-      'Sec-WebSocket-Accept: ' + accept + '\r\n' +
-      'Sec-WebSocket-Protocol: binary\r\n\r\n'
-    );
+      'Sec-WebSocket-Accept: ' + accept + '\r\n';
+    const offered = req.headers['sec-websocket-protocol'];
+    if (offered) resp += 'Sec-WebSocket-Protocol: ' + String(offered).split(',')[0].trim() + '\r\n';
+    resp += '\r\n';
+    socket.write(resp);
 
     const vnc = net.connect(5900, '127.0.0.1');
     let buf = Buffer.alloc(0);

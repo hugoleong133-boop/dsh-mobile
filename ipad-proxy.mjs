@@ -188,41 +188,119 @@ const server = https.createServer({ cert, key }, (req, res) => {
     const src = '/vnc/vnc.html?' + q.toString();
     const curSvg = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24"><path d="M4 2 L4 20 L9 15 L12.5 22 L15 21 L11.5 14 L18 14 Z" fill="#ffffff" stroke="#000000" stroke-width="1.4" stroke-linejoin="round"/></svg>');
     const html = `<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>电脑桌面</title><style>
-html,body{margin:0;height:100%;background:#111;font:14px -apple-system,sans-serif;overflow:hidden}
-#bar{display:flex;gap:6px;padding:8px;background:#1b1b1f;overflow-x:auto;-webkit-overflow-scrolling:touch}
-#bar button{flex:0 0 auto;padding:8px 14px;border-radius:8px;border:1px solid #3a3a42;background:#2a2a30;color:#ddd;font-size:14px}
+html,body{margin:0;height:100%;background:#111;font:14px -apple-system,sans-serif;overflow:hidden;
+  -webkit-user-select:none;user-select:none;touch-action:none}
+#bar{display:flex;gap:6px;padding:8px;background:#1b1b1f;overflow-x:auto;-webkit-overflow-scrolling:touch;position:relative;z-index:10}
+#bar button{flex:0 0 auto;padding:8px 13px;border-radius:8px;border:1px solid #3a3a42;background:#2a2a30;color:#ddd;font-size:14px}
 #bar button.on{background:#3b5bff;border-color:#3b5bff;color:#fff;font-weight:600}
-#view{width:100%;height:calc(100% - 53px);border:0;display:block}
-#cur{position:fixed;left:-100px;top:-100px;width:26px;height:26px;pointer-events:none;z-index:99999;
+#bar button.mode.on{background:#e0552b;border-color:#e0552b}
+#wrap{position:absolute;top:53px;left:0;right:0;bottom:0;overflow:hidden;background:#000;touch-action:none}
+#view{position:absolute;left:0;top:0;width:100%;height:100%;border:0;transform-origin:0 0;will-change:transform}
+#grab{position:absolute;left:0;top:0;right:0;bottom:0;display:none;touch-action:none}
+body.zoom #grab{display:block}
+#cur{position:absolute;left:-100px;top:-100px;width:26px;height:26px;pointer-events:none;z-index:99999;
      background:url("${curSvg}") no-repeat;background-size:26px 26px;display:none}
-</style></head><body>
+</style></head><body class="zoom">
 <div id="bar">
-<button data-m="full">全部三屏</button>
-<button data-m="primary" class="on">主屏</button>
+<button data-m="full">全部</button>
+<button data-m="primary">主屏</button>
 <button data-m="display" data-n="0">屏1</button>
 <button data-m="display" data-n="1">屏2</button>
 <button data-m="display" data-n="2">屏3</button>
+<button id="modeBtn" class="mode on">👆 缩放模式</button>
+<button id="fitBtn" class="mode">⤢ 适配</button>
 </div>
-<iframe id="view" src="${src}"></iframe>
-<div id="cur"></div>
+<div id="wrap">
+  <iframe id="view" src="${src}"></iframe>
+  <div id="grab"></div>
+  <div id="cur"></div>
+</div>
 <script>
 var base = ${JSON.stringify(src)};
+var fv = document.getElementById('view');
+var wrap = document.getElementById('wrap');
+var grab = document.getElementById('grab');
+var cur = document.getElementById('cur');
 var bar = document.getElementById('bar');
+var modeBtn = document.getElementById('modeBtn');
+var fitBtn = document.getElementById('fitBtn');
+
+// 屏幕切换
 bar.addEventListener('click', function (e) {
-  var b = e.target.closest('button'); if (!b) return;
-  Array.prototype.forEach.call(bar.querySelectorAll('button'), function (x) { x.classList.remove('on'); });
+  var b = e.target.closest('button'); if (!b || !b.getAttribute('data-m')) return;
+  Array.prototype.forEach.call(bar.querySelectorAll('button[data-m]'), function (x) { x.classList.remove('on'); });
   b.classList.add('on');
   var m = b.getAttribute('data-m'), n = b.getAttribute('data-n');
   fetch('/vnc/select?mode=' + m + (n !== null ? '&n=' + n : '')).then(function () {
-    var v = document.getElementById('view'); v.src = base + '&_=' + Date.now();
+    fv.src = base + '&_=' + Date.now();
   });
 });
-var fv = document.getElementById('view');
-var cur = document.getElementById('cur');
+
+// 缩放与平移状态
+var sc = 1, tx = 0, ty = 0;
+var startDist = 0, startScale = 1, startMid = null, startT = null;
+function apply() {
+  fv.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + sc + ')';
+}
+function clamp() {
+  sc = Math.max(0.6, Math.min(6, sc));
+  var w = wrap.clientWidth * sc, h = wrap.clientHeight * sc;
+  tx = Math.min(0, Math.max(wrap.clientWidth - w, tx));
+  ty = Math.min(0, Math.max(wrap.clientHeight - h, ty));
+  if (w <= wrap.clientWidth) tx = (wrap.clientWidth - w) / 2;
+  if (h <= wrap.clientHeight) ty = (wrap.clientHeight - h) / 2;
+}
+function dist(a, b) { var dx = a.clientX - b.clientX, dy = a.clientY - b.clientY; return Math.sqrt(dx*dx+dy*dy); }
+function mid(a, b) { return { x:(a.clientX+b.clientX)/2, y:(a.clientY+b.clientY)/2 }; }
+
+grab.addEventListener('touchstart', function (e) {
+  e.preventDefault();
+  if (e.touches.length >= 2) {
+    startDist = dist(e.touches[0], e.touches[1]); startScale = sc; startMid = mid(e.touches[0], e.touches[1]);
+  } else if (e.touches.length === 1) {
+    startT = { x: e.touches[0].clientX, y: e.touches[0].clientY, tx: tx, ty: ty };
+  }
+}, { passive:false });
+
+grab.addEventListener('touchmove', function (e) {
+  e.preventDefault();
+  if (e.touches.length >= 2 && startDist > 0) {
+    var d = dist(e.touches[0], e.touches[1]);
+    var old = sc;
+    sc = startScale * (d / startDist);
+    var m = mid(e.touches[0], e.touches[1]);
+    var rect = wrap.getBoundingClientRect();
+    var px = m.x - rect.left, py = m.y - rect.top;
+    tx = px - (px - tx) * (sc / old);
+    ty = py - (py - ty) * (sc / old);
+    clamp(); apply();
+  } else if (e.touches.length === 1 && startT) {
+    tx = startT.tx + (e.touches[0].clientX - startT.x);
+    ty = startT.ty + (e.touches[0].clientY - startT.y);
+    clamp(); apply();
+  }
+}, { passive:false });
+
+grab.addEventListener('touchend', function (e) {
+  if (e.touches.length === 0) { startDist = 0; startT = null; }
+}, { passive:false });
+
+function setZoom(on) {
+  document.body.classList.toggle('zoom', on);
+  document.body.classList.toggle('mouse', !on);
+  modeBtn.textContent = on ? '👆 缩放模式' : '🖱 鼠标模式';
+  modeBtn.classList.toggle('on', on);
+  if (!on) { sc = 1; tx = 0; ty = 0; apply(); cur.style.display = 'block'; }
+  else { cur.style.display = 'none'; }
+}
+modeBtn.addEventListener('click', function () { setZoom(!document.body.classList.contains('zoom')); });
+fitBtn.addEventListener('click', function () { sc = 1; tx = 0; ty = 0; apply(); });
+
+// 鼠标模式：自绘箭头跟随触点
 function moveCur(x, y) {
-  var r = fv.getBoundingClientRect();
+  var r = wrap.getBoundingClientRect();
   cur.style.left = (x + r.left) + 'px';
   cur.style.top = (y + r.top) + 'px';
   cur.style.display = 'block';
@@ -230,19 +308,22 @@ function moveCur(x, y) {
 function bindCur() {
   try {
     var d = fv.contentDocument; if (!d) return;
-    if (d.getElementById('dsh-cur')) return;
-    var st = d.createElement('style'); st.id = 'dsh-cur';
-    st.textContent = 'html,body,canvas,#screen{cursor:none !important}';
-    d.head.appendChild(st);
-    ['pointermove', 'pointerdown', 'pointerup', 'touchstart', 'touchmove'].forEach(function (n) {
+    if (!d.getElementById('dsh-cur')) {
+      var st = d.createElement('style'); st.id = 'dsh-cur';
+      st.textContent = 'html,body,canvas,#screen{cursor:none !important}';
+      d.head.appendChild(st);
+    }
+    if (d.__dshBound) return; d.__dshBound = 1;
+    ['pointermove','pointerdown','pointerup','touchstart','touchmove'].forEach(function (n) {
       d.addEventListener(n, function (ev) {
+        if (document.body.classList.contains('zoom')) return;
         var t = ev.touches && ev.touches[0] ? ev.touches[0] : ev;
         moveCur(t.clientX || 0, t.clientY || 0);
       }, true);
     });
   } catch (e) {}
 }
-fv.addEventListener('load', bindCur);
+fv.addEventListener('load', function () { bindCur(); setZoom(document.body.classList.contains('zoom')); });
 setInterval(bindCur, 1200);
 </script></body></html>`;
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });

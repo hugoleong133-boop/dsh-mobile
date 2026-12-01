@@ -181,7 +181,7 @@ const server = https.createServer({ cert, key }, (req, res) => {
 
   if (url.pathname === '/vnc/') {
     const q = new URLSearchParams({
-      autoconnect: '1', resize: 'scale', encrypt: '1', show_dot: '1',
+      autoconnect: '1', resize: 'scale', encrypt: '1', show_dot: '0',
       reconnect: '1', reconnect_delay: '1000', path: 'vnc/ws', password: VNC_PASS,
     });
     const src = '/vnc/vnc.html?' + q.toString();
@@ -211,6 +211,13 @@ const server = https.createServer({ cert, key }, (req, res) => {
       'var m=b.getAttribute("data-m"),n=b.getAttribute("data-n");',
       'fetch("/vnc/select?mode="+m+(n!==null?"&n="+n:"")).then(function(){',
       'var v=document.getElementById("view");v.src=base+"&_="+Date.now();});});',
+      'var fv=document.getElementById("view");',
+      'function fixcur(){try{var d=fv.contentDocument;if(!d||!d.head)return;',
+      'if(d.getElementById("dsh-cur"))return;',
+      'var s=d.createElement("style");s.id="dsh-cur";',
+      's.textContent="html,body,canvas,#screen{cursor:default !important}";',
+      'd.head.appendChild(s);}catch(e){}}',
+      'fv.addEventListener("load",fixcur);setInterval(fixcur,1500);',
       '</script></body></html>'
     ].join('');
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });

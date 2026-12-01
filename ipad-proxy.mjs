@@ -21,6 +21,7 @@ const PORT = Number(process.env.IPAD_PORT || 8081);
 const UPSTREAM = { host: '127.0.0.1', port: Number(process.env.IPAD_UPSTREAM_PORT || 8080) };
 const DBG = path.join(HERE, 'ipad-dbg.jsonl');
 const NOVNC_DIR = path.join(HERE, 'novnc');
+const TVNSERVER = 'C:\\Program Files\\TightVNC\\tvnserver.exe';
 let VNC_PASS = '';
 try { VNC_PASS = fs.readFileSync(path.join(HERE, 'vnc-pass.txt'), 'utf8').trim(); } catch {}
 const PYMOBILEDEVICE3 = process.env.PYMOBILEDEVICE3 ||
@@ -159,16 +160,63 @@ const server = https.createServer({ cert, key }, (req, res) => {
   }
 
   // —— VNC（Windows 桌面）——
-  if (url.pathname === '/vnc' || url.pathname === '/vnc/') {
-    const q = new URLSearchParams({
-      autoconnect: '1', resize: 'scale', reconnect: '1', reconnect_delay: '1000', encrypt: '1',
-      show_dot_cursor: '1',
-      path: 'vnc/ws', password: VNC_PASS,
-    });
-    res.writeHead(302, { location: '/vnc/vnc.html?' + q.toString() });
-    res.end(); return;
+  if (url.pathname === '/vnc') { res.writeHead(302, { location: '/vnc/' }); res.end(); return; }
+
+  // 切换共享哪块屏：mode=full|primary|display&n=索引
+  if (url.pathname === '/vnc/select') {
+    const mode = url.searchParams.get('mode') || 'primary';
+    const n = url.searchParams.get('n');
+    let a;
+    if (mode === 'full') a = ['-controlservice', '-sharefull'];
+    else if (mode === 'display') a = ['-controlservice', '-sharedisplay', String(n === null ? 0 : n)];
+    else a = ['-controlservice', '-shareprimary'];
+    try {
+      const cp = spawn(TVNSERVER, a, { windowsHide: true, stdio: 'ignore' });
+      cp.on('exit', (code) => dbg({ vncShare: { a, code } }));
+    } catch (e) { dbg({ vncShare: { a, err: String(e) } }); }
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, mode, n }));
+    return;
   }
-  if (url.pathname.startsWith('/vnc/') && url.pathname !== '/vnc/ws') {
+
+  if (url.pathname === '/vnc/') {
+    const q = new URLSearchParams({
+      autoconnect: '1', resize: 'scale', encrypt: '1', show_dot: '1',
+      reconnect: '1', reconnect_delay: '1000', path: 'vnc/ws', password: VNC_PASS,
+    });
+    const src = '/vnc/vnc.html?' + q.toString();
+    const html = [
+      '<!doctype html><html><head><meta charset="utf-8">',
+      '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">',
+      '<title>电脑桌面</title><style>',
+      'html,body{margin:0;height:100%;background:#111;font:14px -apple-system,sans-serif}',
+      '#bar{display:flex;gap:6px;padding:8px;background:#1b1b1f;overflow-x:auto;-webkit-overflow-scrolling:touch}',
+      '#bar button{flex:0 0 auto;padding:8px 14px;border-radius:8px;border:1px solid #3a3a42;background:#2a2a30;color:#ddd;font-size:14px}',
+      '#bar button.on{background:#3b5bff;border-color:#3b5bff;color:#fff;font-weight:600}',
+      '#view{width:100%;height:calc(100% - 53px);border:0;display:block}',
+      '</style></head><body>',
+      '<div id="bar">',
+      '<button data-m="full">全部三屏</button>',
+      '<button data-m="primary" class="on">主屏</button>',
+      '<button data-m="display" data-n="0">屏1</button>',
+      '<button data-m="display" data-n="1">屏2</button>',
+      '<button data-m="display" data-n="2">屏3</button>',
+      '</div>',
+      '<iframe id="view" src="' + src + '"></iframe>',
+      '<script>var base=' + JSON.stringify(src) + ';',
+      'var bar=document.getElementById("bar");',
+      'bar.addEventListener("click",function(e){var b=e.target.closest("button");if(!b)return;',
+      'Array.prototype.forEach.call(bar.querySelectorAll("button"),function(x){x.classList.remove("on")});',
+      'b.classList.add("on");',
+      'var m=b.getAttribute("data-m"),n=b.getAttribute("data-n");',
+      'fetch("/vnc/select?mode="+m+(n!==null?"&n="+n:"")).then(function(){',
+      'var v=document.getElementById("view");v.src=base+"&_="+Date.now();});});',
+      '</script></body></html>'
+    ].join('');
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(html); return;
+  }
+  if (url.pathname.startsWith('/vnc/') && url.pathname !== '/vnc/ws' && url.pathname !== '/vnc/select') {
     let rel = decodeURIComponent(url.pathname.slice('/vnc/'.length));
     if (!rel || rel.endsWith('/')) rel += 'vnc.html';
     const full = path.normalize(path.join(NOVNC_DIR, rel));

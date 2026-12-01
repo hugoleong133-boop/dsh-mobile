@@ -158,17 +158,35 @@ ws.onmessage=function(ev){
     var m=JSON.parse(ev.data);
     if(m.type==='cfg'){
       var desc=Uint8Array.from(atob(m.desc),function(c){return c.charCodeAt(0)});
-      var fc=0;
+      var fc=0, fellback=false;
+      function useMjpeg(msg){
+        if(fellback) return; fellback=true;
+        stx.textContent=(msg||'')+'  → 切换兼容模式(MJPEG)';
+        var img=document.createElement('img');
+        img.src='/mjpeg';
+        img.style.cssText='position:fixed;left:0;top:0;width:100%;height:100%;object-fit:contain;background:#000;z-index:5';
+        document.body.appendChild(img);
+        cv.style.display='none';
+      }
       dec=new VideoDecoder({output:function(f){
         try{ var w=f.displayWidth||f.codedWidth, h=f.displayHeight||f.codedHeight;
              if(cv.width!==w){cv.width=w;cv.height=h;} ctx.drawImage(f,0,0); fc++;
              stx.textContent='播放中 '+fc+' 帧  '+w+'x'+h; }catch(e){ stx.textContent='绘制错误 '+e; }
         f.close(); },
-        error:function(e){ stx.textContent='解码错误: '+e.message; }});
-      var cfg={codec:m.codec, description:desc, optimizeForLatency:true, hardwareAcceleration:'prefer-hardware'};
-      if(m.w) cfg.codedWidth=m.w; if(m.h) cfg.codedHeight=m.h;
-      dec.configure(cfg);
-      configured=true; stx.textContent='解码器就绪，等关键帧…';
+        error:function(e){ useMjpeg('解码错误: '+(e&&e.message?e.message:e)); }});
+      var cands=[
+        {codec:m.codec, description:desc, optimizeForLatency:true, codedWidth:m.w, codedHeight:m.h},
+        {codec:m.codec, description:desc},
+        {codec:m.codec, avc:{format:'annexb'}},
+        {codec:'avc1.42E01E', avc:{format:'annexb'}}
+      ];
+      var ok=false,lastErr='';
+      for(var i=0;i<cands.length;i++){
+        try{ dec.configure(cands[i]); ok=true; stx.textContent='解码器就绪(配置'+i+')，等关键帧…'; break; }
+        catch(e){ lastErr=(e&&e.message?e.message:e)+''; }
+      }
+      if(!ok){ useMjpeg('配置失败: '+lastErr); }
+      configured=ok;
     }
     return;
   }
@@ -208,6 +226,18 @@ const server = https.createServer({ cert, key }, (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     res.end(JSON.stringify({ ok: true })); return;
   }
+  if (url.pathname === '/mjpeg') {
+    if (!authed(req)) { res.writeHead(403); res.end('auth'); return; }
+    res.writeHead(200, { 'content-type': 'multipart/x-mixed-replace; boundary=frame', 'cache-control': 'no-store' });
+    const ff2 = spawn(FFMPEG, ['-hide_banner','-loglevel','error','-probesize','10M',
+      '-f','gdigrab','-framerate','15','-i','desktop',
+      '-vf','scale=1100:-2','-c:v','mjpeg','-q:v','6','-f','mpjpeg','-'],
+      { windowsHide: true, stdio: ['ignore','pipe','ignore'] });
+    ff2.stdout.pipe(res);
+    req.on('close', () => { try { ff2.kill(); } catch {} });
+    return;
+  }
+
   if (url.pathname === '/') {
     if (!authed(req)) {
       if (url.searchParams.get('k') === PIN) {

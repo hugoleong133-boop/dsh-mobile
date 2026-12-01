@@ -20,6 +20,9 @@ const CERT_DIR = process.env.IPAD_CERT_DIR || path.join(HERE, 'certs.off');
 const PORT = Number(process.env.IPAD_PORT || 8081);
 const UPSTREAM = { host: '127.0.0.1', port: Number(process.env.IPAD_UPSTREAM_PORT || 8080) };
 const DBG = path.join(HERE, 'ipad-dbg.jsonl');
+const NOVNC_DIR = path.join(HERE, 'novnc');
+let VNC_PASS = '';
+try { VNC_PASS = fs.readFileSync(path.join(HERE, 'vnc-pass.txt'), 'utf8').trim(); } catch {}
 const PYMOBILEDEVICE3 = process.env.PYMOBILEDEVICE3 ||
   'C:\\Users\\14299\\AppData\\Local\\Programs\\Python\\Python312\\Scripts\\pymobiledevice3.exe';
 
@@ -46,6 +49,15 @@ const authed = (req) => readCookie(req.headers.cookie, COOKIE) === TOKEN;
 
 const HOP = new Set(['connection','keep-alive','proxy-authenticate','proxy-authorization','te','trailers','transfer-encoding','upgrade','host']);
 function strip(h) { const o = {}; for (const [k, v] of Object.entries(h)) if (!HOP.has(k.toLowerCase())) o[k] = v; return o; }
+const MIME = { '.html':'text/html; charset=utf-8', '.js':'application/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.png':'image/png', '.svg':'image/svg+xml', '.woff2':'font/woff2', '.woff':'font/woff', '.json':'application/json', '.ico':'image/x-icon' };
+function wsFrame(op, payload) {
+  const len = payload.length;
+  let header;
+  if (len < 126) { header = Buffer.from([0x80 | op, len]); }
+  else if (len < 65536) { header = Buffer.alloc(4); header[0] = 0x80 | op; header[1] = 126; header.writeUInt16BE(len, 2); }
+  else { header = Buffer.alloc(10); header[0] = 0x80 | op; header[1] = 127; header.writeBigUInt64BE(BigInt(len), 2); }
+  return Buffer.concat([header, payload]);
+}
 function dbg(obj) { try { fs.appendFileSync(DBG, JSON.stringify({ at: new Date().toISOString(), ...obj }) + '\n'); } catch {} }
 
 // HID 命令串行执行，避免多个隧道互相干扰
@@ -146,6 +158,29 @@ const server = https.createServer({ cert, key }, (req, res) => {
     res.end(DBG_JS); return;
   }
 
+  // —— VNC（Windows 桌面）——
+  if (url.pathname === '/vnc' || url.pathname === '/vnc/') {
+    const q = new URLSearchParams({
+      autoconnect: '1', resize: 'scale', reconnect: '1', reconnect_delay: '1000',
+      path: 'vnc/ws', password: VNC_PASS,
+    });
+    res.writeHead(302, { location: '/vnc/vnc.html?' + q.toString() });
+    res.end(); return;
+  }
+  if (url.pathname.startsWith('/vnc/') && url.pathname !== '/vnc/ws') {
+    let rel = decodeURIComponent(url.pathname.slice('/vnc/'.length));
+    if (!rel || rel.endsWith('/')) rel += 'vnc.html';
+    const full = path.normalize(path.join(NOVNC_DIR, rel));
+    if (!full.startsWith(path.normalize(NOVNC_DIR))) { res.writeHead(403); res.end('forbidden'); return; }
+    fs.readFile(full, (err, buf) => {
+      if (err) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found'); return; }
+      const ext = path.extname(full).toLowerCase();
+      res.writeHead(200, { 'content-type': MIME[ext] || 'application/octet-stream', 'cache-control': 'no-cache' });
+      res.end(buf);
+    });
+    return;
+  }
+
   // —— 输入翻译：不转发给上游，直接调 HID 命令 ——
   if (req.method === 'POST' && (url.pathname === '/touch' || url.pathname === '/button')) {
     const parts = [];
@@ -213,7 +248,55 @@ const server = https.createServer({ cert, key }, (req, res) => {
 });
 
 server.on('upgrade', (req, socket, head) => {
+  dbg({ ws: { url: req.url, hasCookie: !!req.headers.cookie, auth: authed(req) } });
   if (!authed(req)) { socket.destroy(); return; }
+  if (req.url && req.url.indexOf('/vnc/ws') === 0) {
+    // 自己实现最小 WebSocket 服务端：VNC 是 RFB 原始字节流，
+    // 不能把 HTTP Upgrade 转发给它，必须在这里完成握手并拆装 WS 帧。
+    const key = req.headers['sec-websocket-key'];
+    const accept = crypto.createHash('sha1')
+      .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+      .digest('base64');
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\n' +
+      'Upgrade: websocket\r\n' +
+      'Connection: Upgrade\r\n' +
+      'Sec-WebSocket-Accept: ' + accept + '\r\n' +
+      'Sec-WebSocket-Protocol: binary\r\n\r\n'
+    );
+
+    const vnc = net.connect(5900, '127.0.0.1');
+    let buf = Buffer.alloc(0);
+
+    socket.on('data', (d) => {
+      buf = Buffer.concat([buf, d]);
+      for (;;) {
+        if (buf.length < 2) break;
+        const op = buf[0] & 0x0f;
+        const masked = (buf[1] & 0x80) !== 0;
+        let len = buf[1] & 0x7f;
+        let off = 2;
+        if (len === 126) { if (buf.length < 4) break; len = buf.readUInt16BE(2); off = 4; }
+        else if (len === 127) { if (buf.length < 10) break; len = Number(buf.readBigUInt64BE(2)); off = 10; }
+        let maskKey = null;
+        if (masked) { if (buf.length < off + 4) break; maskKey = buf.slice(off, off + 4); off += 4; }
+        if (buf.length < off + len) break;
+        let payload = Buffer.from(buf.slice(off, off + len));
+        if (masked) { for (let i = 0; i < payload.length; i++) payload[i] ^= maskKey[i % 4]; }
+        buf = buf.slice(off + len);
+        if (op === 0x8) { try { vnc.end(); } catch {} try { socket.end(); } catch {} return; }
+        if (op === 0x9) { socket.write(wsFrame(0xA, payload)); continue; }
+        if (op === 0x1 || op === 0x2 || op === 0x0) { try { vnc.write(payload); } catch {} }
+      }
+    });
+
+    vnc.on('data', (d) => { try { socket.write(wsFrame(0x2, d)); } catch {} });
+    vnc.on('close', () => { try { socket.end(); } catch {} });
+    vnc.on('error', () => { try { socket.destroy(); } catch {} });
+    socket.on('close', () => { try { vnc.destroy(); } catch {} });
+    socket.on('error', () => { try { vnc.destroy(); } catch {} });
+    return;
+  }
   const up = net.connect(UPSTREAM.port, UPSTREAM.host, () => {
     let raw = `${req.method} ${req.url} HTTP/1.1\r\n`;
     for (const [k, v] of Object.entries(req.headers)) raw += `${k}: ${v}\r\n`;

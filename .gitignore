@@ -49,3 +49,6 @@ macos/build/
 macos/*.zip
 macos/stage/
 macos/*.dmg
+novnc/
+vnc-pass.txt
+ipad-dbg.jsonl

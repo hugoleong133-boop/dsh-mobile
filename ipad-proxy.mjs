@@ -79,7 +79,16 @@ function ensureSession() {
 }
 let lastGestureAt = 0;
 let idleTimer = null;
+let lastGestureLine = null;
+let lastGestureAt2 = 0;
 function sendGesture(line) {
+  const now = Date.now();
+  // 去重：页面一次点击常同时派发 pointerup / touchend / click，
+  // 会产生多条重复手势；若全部排队执行，就会像「点一下等 30 秒」。
+  if (line === lastGestureLine && (now - lastGestureAt2) < 1500) return;
+  if ((now - lastGestureAt2) < 350) return;
+  lastGestureLine = line;
+  lastGestureAt2 = now;
   // 一次性 CLI：每次手势独立建流，用完即释放，
   // 不会与 serve-web 的视频流争抢媒体流通道（常驻 session 会抢，导致预览卡住/失效）。
   const parts = line.trim().split(/\s+/);

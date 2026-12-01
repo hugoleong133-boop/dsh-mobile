@@ -105,7 +105,7 @@ function sendCfg() {
   if (!client || cfgSent || !sps || !pps) return;
   codecStr = codecFromSps(sps);
   const avcc = buildAvcC(sps, pps);
-  sendWsTxt(JSON.stringify({ type: 'cfg', codec: codecStr, desc: avcc.toString('base64') }));
+  sendWsTxt(JSON.stringify({ type: 'cfg', codec: codecStr, desc: avcc.toString('base64'), w: W, h: H }));
   cfgSent = true;
 }
 
@@ -158,10 +158,17 @@ ws.onmessage=function(ev){
     var m=JSON.parse(ev.data);
     if(m.type==='cfg'){
       var desc=Uint8Array.from(atob(m.desc),function(c){return c.charCodeAt(0)});
-      dec=new VideoDecoder({output:function(f){ try{ if(cv.width!==f.displayWidth){cv.width=f.displayWidth;cv.height=f.displayHeight;} ctx.drawImage(f,0,0);}catch(e){} f.close(); },error:function(e){stx.textContent='解码错误 '+e;}});
-      dec.configure({codec:m.codec, description:desc, optimizeForLatency:true, hardwareAcceleration:'prefer-hardware'});
-      configured=true;
-      var sp=document.createElement('style'); sp.textContent='#st{display:none}'; document.head.appendChild(sp);
+      var fc=0;
+      dec=new VideoDecoder({output:function(f){
+        try{ var w=f.displayWidth||f.codedWidth, h=f.displayHeight||f.codedHeight;
+             if(cv.width!==w){cv.width=w;cv.height=h;} ctx.drawImage(f,0,0); fc++;
+             stx.textContent='播放中 '+fc+' 帧  '+w+'x'+h; }catch(e){ stx.textContent='绘制错误 '+e; }
+        f.close(); },
+        error:function(e){ stx.textContent='解码错误: '+e.message; }});
+      var cfg={codec:m.codec, description:desc, optimizeForLatency:true, hardwareAcceleration:'prefer-hardware'};
+      if(m.w) cfg.codedWidth=m.w; if(m.h) cfg.codedHeight=m.h;
+      dec.configure(cfg);
+      configured=true; stx.textContent='解码器就绪，等关键帧…';
     }
     return;
   }

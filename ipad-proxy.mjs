@@ -1,10 +1,18 @@
-// iPad 镜屏反向代理（含输入诊断）
+// iPad 镜屏反向代理：画面透传 + 把触摸/按键转成 pymobiledevice3 的 HID 命令
+//
+// 背景：serve-web 自带的 /touch、/button 在本机实测是「哑接口」——
+// 服务端一律回 ok，但设备毫无反应（连按 Home 都不动）。
+// 而 pymobiledevice3 的 CLI 输入通道是好的：
+//   developer core-device universal-hid-service tap/drag  （坐标 0..65535）
+//   developer core-device hid button home
+// 所以这里不把 /touch 转发给上游，而是翻译成 CLI 调用。
 import https from 'node:https';
 import http from 'node:http';
 import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -12,6 +20,8 @@ const CERT_DIR = process.env.IPAD_CERT_DIR || path.join(HERE, 'certs.off');
 const PORT = Number(process.env.IPAD_PORT || 8081);
 const UPSTREAM = { host: '127.0.0.1', port: Number(process.env.IPAD_UPSTREAM_PORT || 8080) };
 const DBG = path.join(HERE, 'ipad-dbg.jsonl');
+const PYMOBILEDEVICE3 = process.env.PYMOBILEDEVICE3 ||
+  'C:\\Users\\14299\\AppData\\Local\\Programs\\Python\\Python312\\Scripts\\pymobiledevice3.exe';
 
 const cert = fs.readFileSync(path.join(CERT_DIR, 'server.crt'));
 const key = fs.readFileSync(path.join(CERT_DIR, 'server.key'));
@@ -35,77 +45,113 @@ function readCookie(h, n) {
 const authed = (req) => readCookie(req.headers.cookie, COOKIE) === TOKEN;
 
 const HOP = new Set(['connection','keep-alive','proxy-authenticate','proxy-authorization','te','trailers','transfer-encoding','upgrade','host']);
-function strip(h) { const o = {}; for (const [k,v] of Object.entries(h)) if (!HOP.has(k.toLowerCase())) o[k]=v; return o; }
+function strip(h) { const o = {}; for (const [k, v] of Object.entries(h)) if (!HOP.has(k.toLowerCase())) o[k] = v; return o; }
+function dbg(obj) { try { fs.appendFileSync(DBG, JSON.stringify({ at: new Date().toISOString(), ...obj }) + '\n'); } catch {} }
+
+// HID 命令串行执行，避免多个隧道互相干扰
+let cliQueue = Promise.resolve();
+function runHid(args) {
+  cliQueue = cliQueue.then(() => new Promise((resolve) => {
+    const started = Date.now();
+    let p;
+    try { p = spawn(PYMOBILEDEVICE3, args, { windowsHide: true, stdio: 'ignore' }); }
+    catch (e) { dbg({ hid: { args, err: String(e) } }); resolve(); return; }
+    p.on('error', (e) => { dbg({ hid: { args, err: String(e) } }); resolve(); });
+    p.on('exit', (code) => { dbg({ hid: { args, code, ms: Date.now() - started } }); resolve(); });
+  }));
+  return cliQueue;
+}
 
 const DBG_JS = `(function(){
   var post=function(o){try{fetch('/__dbg',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(o)})}catch(e){}};
-  post({t:'load',ua:(navigator.userAgent||'').slice(0,90),pe:('PointerEvent' in window),mt:navigator.maxTouchPoints,secure:window.isSecureContext,vw:innerWidth,vh:innerHeight});
+  post({t:'load',pe:('PointerEvent' in window),mt:navigator.maxTouchPoints,secure:window.isSecureContext,vw:innerWidth,vh:innerHeight});
   var seen={};
-  ['pointerdown','pointerup','click','touchstart','touchend'].forEach(function(n){
+  ['pointerdown','pointerup','click','touchstart'].forEach(function(n){
     document.addEventListener(n,function(ev){
-      if(seen[n]&&seen[n]>=5)return; seen[n]=(seen[n]||0)+1;
+      if(seen[n]&&seen[n]>=3)return; seen[n]=(seen[n]||0)+1;
       var pt=ev.touches&&ev.touches[0]?ev.touches[0]:ev;
-      var x=pt.clientX||0,y=pt.clientY||0;
-      var el=document.elementFromPoint(x,y);
-      post({t:n,x:Math.round(x),y:Math.round(y),n:seen[n],
-            el:el?(el.tagName+'#'+(el.id||'')+'.'+String(el.className||'').slice(0,30)):'null'});
+      var el=document.elementFromPoint(pt.clientX||0,pt.clientY||0);
+      post({t:n,x:Math.round(pt.clientX||0),y:Math.round(pt.clientY||0),n:seen[n],el:el?el.tagName:'null'});
     },true);
   });
 })();`;
+
+// 手势状态
+let gesture = null;
 
 const server = https.createServer({ cert, key }, (req, res) => {
   const url = new URL(req.url, `https://${req.headers.host || 'x'}`);
 
   if (!authed(req)) {
     if (url.searchParams.get('k') === PIN) {
-      res.writeHead(302, { 'set-cookie': `${COOKIE}=${TOKEN}; Path=/; Max-Age=${180*86400}; HttpOnly; SameSite=Lax; Secure`, location: url.pathname || '/' });
+      res.writeHead(302, { 'set-cookie': `${COOKIE}=${TOKEN}; Path=/; Max-Age=${180 * 86400}; HttpOnly; SameSite=Lax; Secure`, location: url.pathname || '/' });
       res.end(); return;
     }
-    res.writeHead(403, {'content-type':'text/html; charset=utf-8'});
+    res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' });
     res.end(`<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><body style="background:#111;color:#ddd;font:16px -apple-system;padding:28px">需要配对：加 <code>?k=${PIN}</code></body>`);
     return;
   }
 
-  // 让跨端同步 App 的延迟探针有响应（否则顶部一直显示「连接中…」）
   if (url.pathname === '/__m/status') {
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    res.end(JSON.stringify({ ok: true }));
+    res.end(JSON.stringify({ ok: true })); return;
+  }
+  if (url.pathname === '/__dbg' && req.method === 'POST') {
+    let b = ''; req.on('data', (c) => { b += c; if (b.length > 2000) b = b.slice(0, 2000); });
+    req.on('end', () => { try { dbg({ d: JSON.parse(b || '{}') }); } catch {} res.writeHead(204); res.end(); });
     return;
   }
+  if (url.pathname === '/__dbg.js') {
+    res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(DBG_JS); return;
+  }
 
-  // 诊断端点
-  if (url.pathname === '/__dbg' && req.method === 'POST') {
-    let b = '';
-    req.on('data', (c) => { b += c; if (b.length > 2000) b = b.slice(0, 2000); });
+  // —— 输入翻译：不转发给上游，直接调 HID 命令 ——
+  if (req.method === 'POST' && (url.pathname === '/touch' || url.pathname === '/button')) {
+    const parts = [];
+    req.on('data', (c) => parts.push(c));
     req.on('end', () => {
-      try { fs.appendFileSync(DBG, JSON.stringify({ at: new Date().toISOString(), d: JSON.parse(b || '{}') }) + '\n'); } catch {}
+      let j = {};
+      try { j = JSON.parse(Buffer.concat(parts).toString() || '{}'); } catch {}
+      dbg({ in: url.pathname, type: j.type || j.name || null, x: j.x, y: j.y, cl: req.headers['content-length'] || null, te: req.headers['transfer-encoding'] || null, nbytes: Buffer.concat(parts).length });
+      if (url.pathname === '/touch') {
+        if (j.type === 'contact') {
+          if (!gesture) gesture = { x: j.x, y: j.y, lx: j.x, ly: j.y };
+          else { gesture.lx = j.x; gesture.ly = j.y; }
+        } else if (j.type === 'release') {
+          if (gesture) {
+            const dx = gesture.lx - gesture.x;
+            const dy = gesture.ly - gesture.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < 2500) {
+              runHid(['developer', 'core-device', 'universal-hid-service', 'tap', String(gesture.x), String(gesture.y)]);
+            } else {
+              runHid(['developer', 'core-device', 'universal-hid-service', 'drag',
+                String(gesture.x), String(gesture.y), String(gesture.lx), String(gesture.ly)]);
+            }
+            gesture = null;
+          }
+        }
+      } else {
+        if (j.state !== 'down') {
+          runHid(['developer', 'core-device', 'hid', 'button', String(j.name || 'home')]);
+        }
+      }
       res.writeHead(204); res.end();
     });
     return;
   }
-  if (url.pathname === '/__dbg.js') {
-    res.writeHead(200, {'content-type':'application/javascript; charset=utf-8','cache-control':'no-store'});
-    res.end(DBG_JS); return;
-  }
 
-  // 先把请求体完整缓冲，再用明确的 content-length 发出去。
-  // 原因：pymobiledevice3 的 HTTP 服务不解析 chunked 编码；
-  // 若代理把 POST 变成 Transfer-Encoding: chunked，/touch 的坐标会被丢弃，
-  // 表现为「能看到画面但点不动」。
+  // —— 其余请求透传到 pymobiledevice3（画面流、静态资源等） ——
   const chunks = [];
   req.on('data', (c) => chunks.push(c));
   req.on('end', () => {
     const body = Buffer.concat(chunks);
     const headers = { ...strip(req.headers), host: `${UPSTREAM.host}:${UPSTREAM.port}` };
-    if (body.length || req.method === 'POST' || req.method === 'PUT') {
-      headers['content-length'] = String(body.length);
-    }
-    const opts = {
-      host: UPSTREAM.host, port: UPSTREAM.port, method: req.method, path: req.url, headers,
-    };
-    const up = http.request(opts, (ur) => {
+    if (body.length || req.method === 'POST' || req.method === 'PUT') headers['content-length'] = String(body.length);
+
+    const up = http.request({ host: UPSTREAM.host, port: UPSTREAM.port, method: req.method, path: req.url, headers }, (ur) => {
       const ct = String(ur.headers['content-type'] || '');
-      // 只在首页 HTML 注入诊断脚本
       if (ct.includes('text/html')) {
         const parts = [];
         ur.on('data', (c) => parts.push(c));
@@ -114,17 +160,15 @@ const server = https.createServer({ cert, key }, (req, res) => {
           const tag = '<script src="/__dbg.js"></script>';
           html = html.includes('</body>') ? html.replace('</body>', tag + '</body>') : html + tag;
           const buf = Buffer.from(html, 'utf8');
-          const h = strip(ur.headers);
-          h['content-length'] = String(buf.length);
-          res.writeHead(ur.statusCode || 200, h);
-          res.end(buf);
+          const h = strip(ur.headers); h['content-length'] = String(buf.length);
+          res.writeHead(ur.statusCode || 200, h); res.end(buf);
         });
         return;
       }
       res.writeHead(ur.statusCode || 502, strip(ur.headers));
       ur.pipe(res);
     });
-    up.on('error', (e) => { if (!res.headersSent) res.writeHead(502, {'content-type':'text/plain'}); res.end('upstream: ' + e.message); });
+    up.on('error', (e) => { if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain' }); res.end('upstream: ' + e.message); });
     up.end(body);
   });
 });
@@ -133,7 +177,7 @@ server.on('upgrade', (req, socket, head) => {
   if (!authed(req)) { socket.destroy(); return; }
   const up = net.connect(UPSTREAM.port, UPSTREAM.host, () => {
     let raw = `${req.method} ${req.url} HTTP/1.1\r\n`;
-    for (const [k,v] of Object.entries(req.headers)) raw += `${k}: ${v}\r\n`;
+    for (const [k, v] of Object.entries(req.headers)) raw += `${k}: ${v}\r\n`;
     up.write(raw + '\r\n');
     if (head && head.length) up.write(head);
     up.pipe(socket); socket.pipe(up);

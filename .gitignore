@@ -58,3 +58,5 @@ rc-dbg.jsonl
 rc-ff.log
 rcw.log
 rcw.err
+rc-sys.on
+rc-inject.queue

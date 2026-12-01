@@ -46,7 +46,18 @@ def get_input():
     )
     return _input
 
+QUEUE = HERE / "rc-inject.queue"
+SYSFLAG = HERE / "rc-sys.on"
+
 def inject(line: str):
+    # 装了 SYSTEM 注入器（可操作锁屏）时走文件队列；否则退回用户会话 stdin
+    if SYSFLAG.exists():
+        try:
+            with open(QUEUE, "a", encoding="ascii") as f:
+                f.write(line + "\n")
+            return
+        except Exception:
+            pass
     try:
         get_input().stdin.write(line + "\n"); get_input().stdin.flush()
     except Exception:
@@ -132,7 +143,37 @@ v.addEventListener('mousemove',function(e){ var p=norm(e); send({t:'m',x:p.x,y:p
 v.addEventListener('mousedown',function(){ send({t:'ld'}); });
 v.addEventListener('mouseup',function(){ send({t:'lu'}); });
 v.addEventListener('wheel',function(e){ e.preventDefault(); send({t:'w',d:e.deltaY>0?-120:120}); },{passive:false});
-</script></body></html>"""
+</script>
+<button id="kb" style="position:fixed;right:12px;bottom:16px;z-index:30;width:48px;height:48px;border-radius:24px;border:0;background:#3b5bff;color:#fff;font-size:20px;box-shadow:0 2px 8px #0008">⌨</button>
+<input id="ki" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+ style="position:fixed;left:-1000px;top:0;width:10px;height:10px;opacity:0">
+<script>
+var KEYMAP={};
+(function(){
+  for(var c=97;c<=122;c++){ KEYMAP[String.fromCharCode(c)]={vk:c-32,s:0}; }
+  for(var d=48;d<=57;d++){ KEYMAP[String.fromCharCode(d)]={vk:d,s:0}; }
+  var sh={'!':49,'@':50,'#':51,'$':52,'%':53,'^':54,'&':55,'*':56,'(':57,')':48,
+          '_':189,'+':187,'{':219,'}':221,'|':220,':':186,'"':222,'<':188,'>':190,'?':191,'~':192};
+  for(var k in sh){ KEYMAP[k]={vk:sh[k],s:1}; }
+  var plain={'`':192,'-':189,'=':187,'[':219,']':221,'\\':220,';':186,"'":222,',':188,'.':190,'/':191,' ':32};
+  for(var k2 in plain){ KEYMAP[k2]={vk:plain[k2],s:0}; }
+  KEYMAP['Enter']={vk:13,s:0}; KEYMAP['Backspace']={vk:8,s:0}; KEYMAP['Tab']={vk:9,s:0};
+  KEYMAP['Escape']={vk:27,s:0}; KEYMAP['ArrowLeft']={vk:37,s:0}; KEYMAP['ArrowUp']={vk:38,s:0};
+  KEYMAP['ArrowRight']={vk:39,s:0}; KEYMAP['ArrowDown']={vk:40,s:0}; KEYMAP['Delete']={vk:46,s:0};
+})();
+var ki=document.getElementById('ki');
+document.getElementById('kb').addEventListener('click',function(){ ki.value=''; ki.focus(); });
+ki.addEventListener('keydown',function(e){
+  var m=KEYMAP[e.key];
+  if(!m) return;
+  e.preventDefault();
+  if(m.s) send({t:'kd',vk:16});
+  send({t:'kd',vk:m.vk});
+  send({t:'ku',vk:m.vk});
+  if(m.s) send({t:'ku',vk:16});
+});
+</script>
+</body></html>"""
 
 pcs = set()
 

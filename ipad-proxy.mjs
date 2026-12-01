@@ -77,16 +77,20 @@ function ensureSession() {
   dbg({ session: { start: true } });
   return p;
 }
+let lastGestureAt = 0;
+let idleTimer = null;
 function sendGesture(line) {
+  // 一次性 CLI：每次手势独立建流，用完即释放，
+  // 不会与 serve-web 的视频流争抢媒体流通道（常驻 session 会抢，导致预览卡住/失效）。
+  const parts = line.trim().split(/\s+/);
   const started = Date.now();
-  const p = ensureSession();
-  try {
-    p.stdin.write(line + '\n');
-    dbg({ gesture: { line, ms: Date.now() - started } });
-  } catch (e) {
-    sessionProc = null;
-    dbg({ gesture: { line, err: String(e) } });
+  if (parts[0] === 'tap') {
+    runHid(['developer','core-device','universal-hid-service','tap', parts[1], parts[2]]);
+  } else if (parts[0] === 'drag' || parts[0] === 'swipe') {
+    const cmd = parts[0] === 'drag' ? 'drag' : 'swipe';
+    runHid(['developer','core-device','universal-hid-service', cmd, parts[1], parts[2], parts[3], parts[4]]);
   }
+  dbg({ gesture: { line, mode: 'oneshot' } });
 }
 
 const DBG_JS = `(function(){

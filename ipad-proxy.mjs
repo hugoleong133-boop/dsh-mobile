@@ -306,9 +306,16 @@ modeBtn.addEventListener('click', function () { setZoom(!document.body.classList
 document.getElementById('fitBtn').addEventListener('click', function () { sc = 1; tx = 0; ty = 0; apply(); });
 
 function moveCur(x, y) {
-  var r = wrap.getBoundingClientRect();
-  cur.style.left = (x + r.left - r.left) + 'px';
-  cur.style.top = (y) + 'px';
+  // 箭头大小随 iframe 实际显示宽度自适应：整屏缩小时变小，放大时变大
+  var fw = fv.clientWidth || 1;
+  var s = Math.max(11, Math.min(30, fw * 0.028));
+  var hx = s * 4 / 24, hy = s * 2 / 24;   // SVG 箭头尖在 (4,2)/24
+  cur.style.width = s + 'px';
+  cur.style.height = s + 'px';
+  cur.style.backgroundSize = s + 'px ' + s + 'px';
+  cur.style.left = (x - hx) + 'px';
+  cur.style.top = (y - hy) + 'px';
+  cur.style.display = 'block';
 }
 function bindCur() {
   try {

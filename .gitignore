@@ -52,3 +52,6 @@ macos/*.dmg
 novnc/
 vnc-pass.txt
 ipad-dbg.jsonl
+rc.log
+rc.err
+rc-dbg.jsonl

@@ -112,14 +112,18 @@ function clamp(){sc=Math.max(1,Math.min(6,sc));var bw=wrap.clientWidth,bh=wrap.c
  tx=Math.min(0,Math.max(bw-w,tx));ty=Math.min(0,Math.max(bh-h,ty));if(w<=bw)tx=(bw-w)/2;if(h<=bh)ty=(bh-h)/2;}
 function dist(a,b){var dx=a.clientX-b.clientX,dy=a.clientY-b.clientY;return Math.sqrt(dx*dx+dy*dy);}
 function mid(a,b){return {x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2};}
+var tapS=null, tapMoved=false;
 grab.addEventListener('touchstart',function(e){e.preventDefault();
- if(e.touches.length>=2){startDist=dist(e.touches[0],e.touches[1]);startScale=sc;}
- else if(e.touches.length===1){startT={x:e.touches[0].clientX,y:e.touches[0].clientY,tx:tx,ty:ty};}},{passive:false});
+ if(e.touches.length>=2){startDist=dist(e.touches[0],e.touches[1]);startScale=sc;tapS=null;}
+ else if(e.touches.length===1){startT={x:e.touches[0].clientX,y:e.touches[0].clientY,tx:tx,ty:ty};tapS={x:e.touches[0].clientX,y:e.touches[0].clientY,t:Date.now()};tapMoved=false;}},{passive:false});
 grab.addEventListener('touchmove',function(e){e.preventDefault();
  if(e.touches.length>=2&&startDist>0){var d=dist(e.touches[0],e.touches[1]);var r=wrap.getBoundingClientRect();var m=mid(e.touches[0],e.touches[1]);
   var px=m.x-r.left,py=m.y-r.top,old=sc;sc=startScale*(d/startDist);tx=px-(px-tx)*(sc/old);ty=py-(py-ty)*(sc/old);clamp();apply();}
- else if(e.touches.length===1&&startT){tx=startT.tx+(e.touches[0].clientX-startT.x);ty=startT.ty+(e.touches[0].clientY-startT.y);clamp();apply();}},{passive:false});
-grab.addEventListener('touchend',function(e){if(e.touches.length===0){startDist=0;startT=null;}},{passive:false});
+ else if(e.touches.length===1&&startT){var dx=e.touches[0].clientX-startT.x,dy=e.touches[0].clientY-startT.y;
+  if(Math.abs(dx)+Math.abs(dy)>10)tapMoved=true;
+  tx=startT.tx+dx;ty=startT.ty+dy;clamp();apply();}},{passive:false});
+grab.addEventListener('touchend',function(e){e.preventDefault();
+ if(e.touches.length===0){ if(tapS&&!tapMoved&&(Date.now()-tapS.t)<400){ clickAt({clientX:tapS.x,clientY:tapS.y}); } tapS=null;startDist=0;startT=null; }},{passive:false});
 var lastTap=0;
 grab.addEventListener('click',function(){var n=Date.now();if(n-lastTap<300){if(sc<1.5)sc=2.5;else{sc=1;tx=0;ty=0;}clamp();apply();}lastTap=n;});
 
@@ -129,7 +133,20 @@ document.getElementById('modeBtn').onclick=function(){setZoom(!document.body.cla
 document.getElementById('fitBtn').onclick=function(){sc=1;tx=0;ty=0;apply();};
 
 // ==== 输入（鼠标模式）====
-function norm(t){var r=v.getBoundingClientRect();return {x:Math.round((t.clientX-r.left)/r.width*65535),y:Math.round((t.clientY-r.top)/r.height*65535)};}
+// ==== 坐标换算：按视频真实显示区域（object-fit: contain 会留黑边）====
+function contentRect(){
+  var er=v.getBoundingClientRect();
+  var vw=v.videoWidth||16, vh=v.videoHeight||9;
+  var s=Math.min(er.width/vw, er.height/vh);
+  var w=vw*s, h=vh*s;
+  return {left:er.left+(er.width-w)/2, top:er.top+(er.height-h)/2, width:w, height:h};
+}
+function norm(t){var r=contentRect();
+  var x=(t.clientX-r.left)/r.width, y=(t.clientY-r.top)/r.height;
+  x=Math.max(0,Math.min(1,x)); y=Math.max(0,Math.min(1,y));
+  return {x:Math.round(x*65535), y:Math.round(y*65535)};
+}
+function clickAt(t){var p=norm(t);send({t:'m',x:p.x,y:p.y});send({t:'ld'});setTimeout(function(){send({t:'lu'});},60);}
 var last=null;
 v.addEventListener('touchstart',function(e){if(document.body.classList.contains('zoom'))return;e.preventDefault();
  if(e.touches.length===1){var p=norm(e.touches[0]);last=p;send({t:'m',x:p.x,y:p.y});send({t:'ld'});}

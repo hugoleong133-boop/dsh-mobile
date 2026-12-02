@@ -351,13 +351,13 @@ async def upload(request):
             if part is None: break
             if part.name != "f": continue
             name = os.path.basename(part.filename or "file")
-            dest = os.path.join(p, name)
+            dest = _unique_dest(p, name)
             with open(dest,"wb") as fh:
                 while True:
                     chunk = await part.read_chunk()
                     if not chunk: break
                     fh.write(chunk)
-            saved.append(name)
+            saved.append(os.path.basename(dest))
         return web.json_response({"ok":True,"path":p,"saved":saved})
     except Exception as e:
         return web.json_response({"ok":False,"error":str(e)})
@@ -427,6 +427,25 @@ async def offer(request):
     return web.json_response({"sdp":pc.localDescription.sdp,"type":pc.localDescription.type})
 
 
+
+def _unique_dest(d, name):
+    """同名文件自动加时间戳/序号，绝不覆盖。"""
+    import time as _t
+    base, ext = os.path.splitext(name)
+    dest = os.path.join(d, name)
+    if not os.path.exists(dest):
+        return dest
+    stamp = _t.strftime("%Y%m%d_%H%M%S")
+    cand = os.path.join(d, base + "_" + stamp + ext)
+    if not os.path.exists(cand):
+        return cand
+    i = 1
+    while True:
+        cand = os.path.join(d, base + "_" + stamp + "_" + str(i) + ext)
+        if not os.path.exists(cand):
+            return cand
+        i += 1
+
 async def download(request):
     if not authed(request): return web.Response(status=403)
     p = request.query.get("path","")
@@ -436,6 +455,30 @@ async def download(request):
     fn = os.path.basename(real)
     return web.FileResponse(real, headers={"Content-Disposition": 'attachment; filename="%s"' % fn})
 
+
+async def put_file(request):
+    if not authed(request): return web.Response(status=403)
+    p = request.query.get("path","D:\\Data\\遠程文件")
+    name = os.path.basename(request.query.get("name","file"))
+    try: os.makedirs(p, exist_ok=True)
+    except Exception as e: return web.json_response({"ok":False,"error":str(e)})
+    dest = _unique_dest(p, name)
+    try:
+        with open(dest,"wb") as fh:
+            while True:
+                chunk = await request.content.read(65536)
+                if not chunk: break
+                fh.write(chunk)
+        return web.json_response({"ok":True,"path":dest,"name":os.path.basename(dest)})
+    except Exception as e:
+        return web.json_response({"ok":False,"error":str(e)})
+
+async def get_file(request):
+    if not authed(request): return web.Response(status=403)
+    p = os.path.abspath(request.query.get("path",""))
+    if not os.path.isfile(p): return web.Response(status=404,text="not found")
+    return web.FileResponse(p, headers={"Content-Disposition":'attachment; filename="%s"'%os.path.basename(p)})
+
 async def on_shutdown(app):
     await asyncio.gather(*[pc.close() for pc in pcs]); pcs.clear()
 
@@ -444,7 +487,7 @@ def main():
     app.router.add_get("/",index); app.router.add_get("/__m/status",status)
     app.router.add_get("/lockstate",lockstate); app.router.add_get("/monitors",monitors)
     app.router.add_get("/select",select); app.router.add_post("/offer",offer)
-    app.router.add_get("/files",files_page); app.router.add_get("/fs/list",fs_list); app.router.add_post("/upload",upload); app.router.add_get("/download",download)
+    app.router.add_get("/files",files_page); app.router.add_get("/fs/list",fs_list); app.router.add_post("/upload",upload); app.router.add_get("/download",download); app.router.add_post("/put",put_file); app.router.add_get("/get",get_file)
     app.on_shutdown.append(on_shutdown)
     ctx=ssl.create_default_context(ssl.Purpose.CLIENT_AUTH); ctx.load_cert_chain(str(CERT),str(KEY))
     get_input()

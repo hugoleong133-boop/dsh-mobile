@@ -1,5 +1,5 @@
 # 低延迟远程桌面 —— WebRTC 版（支持双指缩放 / 多屏切换 / 键盘）
-import asyncio, json, ssl, hmac, hashlib, time, subprocess, sys
+import asyncio, json, ssl, hmac, hashlib, time, subprocess, sys, os
 from pathlib import Path
 import numpy as np
 import mss
@@ -56,18 +56,25 @@ def inject(line):
     except Exception: pass
 
 # ---------- 采集 ----------
+SCALE = float(__import__("os").environ.get("RC_SCALE", "1.0"))
+FPSV = int(__import__("os").environ.get("RC_FPS", "12"))
+
 class ScreenTrack(VideoStreamTrack):
     kind = "video"
-    def __init__(self, fps=30):
-        super().__init__(); self.fps=fps; self.sct=mss.mss(); self._next=time.time()
+    def __init__(self, fps=None):
+        super().__init__(); self.fps=fps or FPSV; self.sct=mss.mss(); self._next=time.time()
     async def recv(self):
         pts, tb = await self.next_timestamp()
         mons = self.sct.monitors
         idx = CUR_MON if 0 <= CUR_MON < len(mons) else 1
         img = self.sct.grab(mons[idx])
-        arr = np.frombuffer(img.bgra, dtype=np.uint8).reshape(img.height, img.width, 4)[:, :, :3]
-        arr = np.ascontiguousarray(arr[:, :, ::-1])
-        frame = av.VideoFrame.from_ndarray(arr, format="rgb24")
+        # 直接用 BGRA，由 av 在 C 层转 YUV，省掉 Python 的通道翻转
+        arr = np.frombuffer(img.bgra, dtype=np.uint8).reshape(img.height, img.width, 4)
+        if SCALE < 0.99:
+            step = int(round(1.0 / SCALE))
+            if step < 2: step = 2
+            arr = np.ascontiguousarray(arr[::step, ::step])
+        frame = av.VideoFrame.from_ndarray(arr, format="bgra")
         frame.pts = pts; frame.time_base = tb
         self._next += 1.0/self.fps
         d = self._next - time.time()
@@ -199,6 +206,113 @@ fetch('/monitors').then(function(r){return r.json();}).then(buildMons).catch(fun
 setInterval(function(){fetch('/lockstate').then(function(r){return r.json();}).then(function(j){document.getElementById('lk').style.display=j.locked?'block':'none';}).catch(function(){});},2000);
 </script></body></html>"""
 
+
+# --- 让 aiortc 的 H.264 编码器用最省 CPU 的参数 ---
+try:
+    import aiortc.codecs.h264 as _h264
+    _orig_init = _h264.H264Encoder.__init__
+    def _fast_init(self, *a, **k):
+        _orig_init(self, *a, **k)
+        try:
+            self.codec.options = {"preset": "ultrafast", "tune": "zerolatency", "bf": "0", "g": "30"}
+        except Exception:
+            pass
+    _h264.H264Encoder.__init__ = _fast_init
+except Exception:
+    pass
+
+
+FILES_PAGE = """<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>传文件</title><style>
+body{margin:0;background:#111;color:#ddd;font:15px -apple-system;padding:14px}
+h3{margin:6px 0 12px;color:#fff}
+.row{margin:10px 0}
+input[type=text]{width:100%;padding:10px;border-radius:8px;border:1px solid #3a3a42;background:#1c1c22;color:#eee;box-sizing:border-box}
+button{padding:10px 16px;border-radius:8px;border:0;background:#3b5bff;color:#fff;font-size:15px}
+button.gray{background:#333}
+#log{margin-top:12px;font:12px monospace;color:#8f8;white-space:pre-wrap}
+ul{list-style:none;padding:0;margin:6px 0}
+li{padding:4px 0;border-bottom:1px solid #222}
+.dir{color:#6cf}
+</style></head><body>
+<h3>📁 传到电脑</h3>
+<div class="row">目标路径：<input id="path" type="text" value="D:\\手机传入"></div>
+<div class="row"><button class="gray" onclick="ls()">查看该目录</button></div>
+<ul id="list"></ul>
+<div class="row">选择文件（可多选）：<br><input id="f" type="file" multiple style="margin-top:8px"></div>
+<div class="row"><button onclick="up()">开始上传</button></div>
+<div id="log"></div>
+<script>
+function log(s){document.getElementById('log').textContent=s;}
+async function ls(){
+  var p=document.getElementById('path').value;
+  var r=await fetch('/fs/list?path='+encodeURIComponent(p));var j=await r.json();
+  var ul=document.getElementById('list');ul.innerHTML='';
+  (j.dirs||[]).forEach(function(d){var li=document.createElement('li');li.className='dir';li.textContent='📁 '+d;li.onclick=function(){document.getElementById('path').value=(p.replace(/\\$/,'')+'\\'+d);ls();};ul.appendChild(li);});
+  (j.files||[]).forEach(function(f){var li=document.createElement('li');li.textContent='📄 '+f;ul.appendChild(li);});
+  if(j.error){log('目录错误: '+j.error);}else{log('共 '+((j.dirs||[]).length)+' 个子目录, '+((j.files||[]).length)+' 个文件');}
+}
+async function up(){
+  var p=document.getElementById('path').value;
+  var fs=document.getElementById('f').files;
+  if(!fs.length){log('请先选文件');return;}
+  var fd=new FormData();
+  for(var i=0;i<fs.length;i++)fd.append('f',fs[i]);
+  log('上传中...');
+  var r=await fetch('/upload?path='+encodeURIComponent(p),{method:'POST',body:fd});
+  var j=await r.json();
+  log(j.ok?('✅ 已保存到 '+j.path+'\n'+j.saved.join('\n')):('❌ '+j.error));
+  ls();
+}
+ls();
+</script></body></html>"""
+
+async def files_page(request):
+    if not authed(request):
+        if request.query.get("k")==PIN:
+            r=web.HTTPFound("/files"); r.set_cookie(COOKIE,TOKEN,max_age=180*86400,httponly=True,samesite="Lax",secure=True); return r
+        return web.Response(status=403,text="need ?k="+PIN)
+    return web.Response(text=FILES_PAGE,content_type="text/html",headers={"Cache-Control":"no-store"})
+
+async def fs_list(request):
+    if not authed(request): return web.Response(status=403)
+    p = request.query.get("path","D:\\手机传入")
+    try:
+        if not os.path.isdir(p): os.makedirs(p, exist_ok=True)
+        dirs=[]; files=[]
+        for n in os.listdir(p):
+            full=os.path.join(p,n)
+            if os.path.isdir(full): dirs.append(n)
+            else: files.append(n)
+        return web.json_response({"path":p,"dirs":dirs[:200],"files":files[:200]})
+    except Exception as e:
+        return web.json_response({"error":str(e)})
+
+async def upload(request):
+    if not authed(request): return web.Response(status=403)
+    p = request.query.get("path","D:\\手机传入")
+    try: os.makedirs(p, exist_ok=True)
+    except Exception as e: return web.json_response({"ok":False,"error":str(e)})
+    saved=[]
+    try:
+        reader = await request.multipart()
+        while True:
+            part = await reader.next()
+            if part is None: break
+            if part.name != "f": continue
+            name = os.path.basename(part.filename or "file")
+            dest = os.path.join(p, name)
+            with open(dest,"wb") as fh:
+                while True:
+                    chunk = await part.read_chunk()
+                    if not chunk: break
+                    fh.write(chunk)
+            saved.append(name)
+        return web.json_response({"ok":True,"path":p,"saved":saved})
+    except Exception as e:
+        return web.json_response({"ok":False,"error":str(e)})
+
 pcs=set()
 
 async def index(request):
@@ -235,7 +349,7 @@ async def select(request):
 async def offer(request):
     if not authed(request): return web.Response(status=403)
     params=await request.json()
-    pc=RTCPeerConnection(); pcs.add(pc); pc.addTrack(ScreenTrack(30))
+    pc=RTCPeerConnection(); pcs.add(pc); pc.addTrack(ScreenTrack())
     @pc.on("datachannel")
     def on_dc(channel):
         @channel.on("message")
@@ -271,6 +385,7 @@ def main():
     app.router.add_get("/",index); app.router.add_get("/__m/status",status)
     app.router.add_get("/lockstate",lockstate); app.router.add_get("/monitors",monitors)
     app.router.add_get("/select",select); app.router.add_post("/offer",offer)
+    app.router.add_get("/files",files_page); app.router.add_get("/fs/list",fs_list); app.router.add_post("/upload",upload)
     app.on_shutdown.append(on_shutdown)
     ctx=ssl.create_default_context(ssl.Purpose.CLIENT_AUTH); ctx.load_cert_chain(str(CERT),str(KEY))
     get_input()

@@ -243,9 +243,10 @@ async def offer(request):
             try:
                 m=json.loads(message); t=m.get("t")
                 if t=="m":
-                    if CUR_MON == 1:
-                        inject("m %d %d" % (int(m["x"]), int(m["y"])))
-                    # 其它屏：坐标受本机多适配器影响无法可靠映射，交给 VNC 通道控制
+                    ux = m["x"] / 65535.0; uy = m["y"] / 65535.0
+                    px = int(round(MON_RECT["left"] + ux * MON_RECT["width"]))
+                    py = int(round(MON_RECT["top"]  + uy * MON_RECT["height"]))
+                    inject("r %d %d" % (px, py))
                 elif t=="ld": inject("ld")
                 elif t=="lu": inject("lu")
                 elif t=="rd": inject("rd")

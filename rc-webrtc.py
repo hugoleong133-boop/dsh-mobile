@@ -237,7 +237,7 @@ li{padding:4px 0;border-bottom:1px solid #222}
 .dir{color:#6cf}
 </style></head><body>
 <h3>📁 传到电脑</h3>
-<div class="row">目标路径：<input id="path" type="text" value="D:\\手机传入"></div>
+<div class="row">目标路径：<input id="path" type="text" value="D:\\Data\\遠程文件"></div>
 <div class="row"><button class="gray" onclick="ls()">查看该目录</button></div>
 <ul id="list"></ul>
 <div class="row">选择文件（可多选）：<br><input id="f" type="file" multiple style="margin-top:8px"></div>
@@ -277,7 +277,7 @@ async def files_page(request):
 
 async def fs_list(request):
     if not authed(request): return web.Response(status=403)
-    p = request.query.get("path","D:\\手机传入")
+    p = request.query.get("path","D:\\Data\\遠程文件")
     try:
         if not os.path.isdir(p): os.makedirs(p, exist_ok=True)
         dirs=[]; files=[]
@@ -291,7 +291,7 @@ async def fs_list(request):
 
 async def upload(request):
     if not authed(request): return web.Response(status=403)
-    p = request.query.get("path","D:\\手机传入")
+    p = request.query.get("path","D:\\Data\\遠程文件")
     try: os.makedirs(p, exist_ok=True)
     except Exception as e: return web.json_response({"ok":False,"error":str(e)})
     saved=[]

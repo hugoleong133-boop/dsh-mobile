@@ -17,7 +17,7 @@
 #>
 [CmdletBinding()]
 param(
-  [string]$DshExe = 'D:\Deepseek\DeepSeek Harness.exe',
+  [string]$DshExe = '',
   [int]$Port = 8765,
   [int]$WaitSeconds = 120
 )
@@ -44,7 +44,19 @@ Write-Log '--- boot ---'
 
 $dshRunning = [bool](Get-Process 'DeepSeek Harness' -ErrorAction SilentlyContinue)
 if (-not $dshRunning) {
-  if (Test-Path $DshExe) {
+  # 没指定就用常见安装位置自动探测（不同机器安装路径不同）
+if (-not $DshExe -or -not (Test-Path $DshExe)) {
+  $candidates = @(
+    (Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\DeepSeek Harness.exe'),
+    'C:\Program Files\DeepSeek Harness\DeepSeek Harness.exe',
+    'D:\Deepseek\DeepSeek Harness.exe'
+  )
+  foreach ($cand in $candidates) {
+    if ($cand -and (Test-Path $cand)) { $DshExe = $cand; break }
+  }
+}
+
+if (Test-Path $DshExe) {
     Write-Log "启动 DSH: $DshExe"
     Start-Process -FilePath $DshExe
   } else {

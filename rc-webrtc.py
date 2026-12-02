@@ -223,49 +223,98 @@ except Exception:
 
 
 FILES_PAGE = """<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>传文件</title><style>
-body{margin:0;background:#111;color:#ddd;font:15px -apple-system;padding:14px}
-h3{margin:6px 0 12px;color:#fff}
-.row{margin:10px 0}
-input[type=text]{width:100%;padding:10px;border-radius:8px;border:1px solid #3a3a42;background:#1c1c22;color:#eee;box-sizing:border-box}
-button{padding:10px 16px;border-radius:8px;border:0;background:#3b5bff;color:#fff;font-size:15px}
-button.gray{background:#333}
-#log{margin-top:12px;font:12px monospace;color:#8f8;white-space:pre-wrap}
-ul{list-style:none;padding:0;margin:6px 0}
-li{padding:4px 0;border-bottom:1px solid #222}
-.dir{color:#6cf}
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>文件传输</title><style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f3f5;color:#222;font:15px -apple-system,sans-serif}
+.top{background:#fff;padding:12px 14px;display:flex;align-items:center;gap:8px}
+.top input{flex:1;padding:9px;border-radius:8px;border:1px solid #dcdfe6;background:#f7f8fa;font-size:14px}
+.top button{padding:9px 12px;border:0;border-radius:8px;background:#3478f6;color:#fff}
+.grid{background:#fff;display:flex;justify-content:space-around;padding:20px 8px 22px;margin-top:1px}
+.act{text-align:center;color:#333;font-size:13px;width:33%}
+.act .ic{width:64px;height:64px;border-radius:50%;margin:0 auto 8px;display:flex;align-items:center;justify-content:center;font-size:30px;color:#fff}
+.c1{background:linear-gradient(135deg,#ff8a65,#ff5e62)}
+.c2{background:linear-gradient(135deg,#4facfe,#00c6fb)}
+.c3{background:linear-gradient(135deg,#7b8cff,#4a5cff)}
+.sec{background:#fff;margin-top:10px;padding:6px 14px 4px}
+.sec .hd{display:flex;justify-content:space-between;align-items:center;padding:10px 0;font-weight:600;color:#333}
+.sec .hd span.clr{font-weight:400;font-size:13px;color:#909399}
+.item{display:flex;align-items:center;padding:12px 0;border-top:1px solid #f0f0f0;font-size:14px}
+.item .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .sz{color:#909399;font-size:12px;margin-left:8px}
+.item .ok{color:#07c160;margin-right:6px}
+.item a{color:#3478f6;text-decoration:none;margin-left:8px}
+.empty{color:#c0c4cc;text-align:center;padding:14px 0;font-size:13px}
+#list{max-height:34vh;overflow:auto}
+.bar{height:4px;background:#eef;border-radius:2px;margin-top:4px;overflow:hidden;display:none}
+.bar i{display:block;height:100%;width:0;background:#3478f6}
 </style></head><body>
-<h3>📁 传到电脑</h3>
-<div class="row">目标路径：<input id="path" type="text" value="D:\\Data\\遠程文件"></div>
-<div class="row"><button class="gray" onclick="ls()">查看该目录</button></div>
-<ul id="list"></ul>
-<div class="row">选择文件（可多选）：<br><input id="f" type="file" multiple style="margin-top:8px"></div>
-<div class="row"><button onclick="up()">开始上传</button></div>
-<div id="log"></div>
+<div class="top">
+  <input id="path" value="D:\\Data\\遠程文件">
+  <button onclick="ls()">查看</button>
+</div>
+<div class="grid">
+  <label class="act"><div class="ic c1">📷</div>发送照片 &amp; 视频<input type="file" id="f1" accept="image/*,video/*" multiple hidden></label>
+  <label class="act"><div class="ic c2">📁</div>发送文件<input type="file" id="f2" multiple hidden></label>
+  <div class="act" onclick="dlFiles()"><div class="ic c3">⬇️</div>从电脑下载<br>文件到手机</div>
+</div>
+<div class="sec"><div class="hd"><span>电脑上的文件（点可下载）</span><span style="font-weight:400;font-size:12px;color:#909399" id="curdir"></span></div>
+  <div id="list"><div class="empty">点上方「查看」加载目录</div></div></div>
+<div class="sec"><div class="hd"><span>传输中 (<span id="nprog">0</span>)</span></div><div id="prog"></div></div>
+<div class="sec"><div class="hd"><span>已接收 (<span id="nrecv">0</span>)</span><span class="clr" onclick="clr('recv')">清空记录</span></div><div id="recv"></div></div>
+<div class="sec"><div class="hd"><span>已发送 (<span id="nsent">0</span>)</span><span class="clr" onclick="clr('sent')">清空记录</span></div><div id="sent"></div></div>
 <script>
-function log(s){document.getElementById('log').textContent=s;}
+var LS={get:function(k){try{return JSON.parse(localStorage.getItem('rd_'+k)||'[]')}catch(e){return[]}},set:function(k,v){localStorage.setItem('rd_'+k,JSON.stringify(v))}};
+function esc(s){return s.replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function fmt(n){if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';return (n/1048576).toFixed(1)+' MB'}
+function render(){
+  ['recv','sent'].forEach(function(k){
+    var arr=LS.get(k); var box=document.getElementById(k); box.innerHTML='';
+    if(!arr.length){box.innerHTML='<div class="empty">暂无</div>'}else{
+      arr.slice().reverse().forEach(function(it){var d=document.createElement('div');d.className='item';
+        d.innerHTML='<span class="ok">✔</span><span class="nm">'+esc(it.n)+'</span><span class="sz">'+it.sz+'</span>';
+        box.appendChild(d);});}
+    document.getElementById(k==='recv'?'nrecv':'nsent').textContent=arr.length;
+  });
+}
+function addRec(k,name,size){var a=LS.get(k);a.push({n:name,sz:size,t:Date.now()});if(a.length>200)a=a.slice(-200);LS.set(k,a);render();}
+function clr(k){LS.set(k,[]);render();}
+function base(){return document.getElementById('path').value.trim()||'D:\\\\Data\\\\遠程文件'}
 async function ls(){
-  var p=document.getElementById('path').value;
-  var r=await fetch('/fs/list?path='+encodeURIComponent(p));var j=await r.json();
-  var ul=document.getElementById('list');ul.innerHTML='';
-  (j.dirs||[]).forEach(function(d){var li=document.createElement('li');li.className='dir';li.textContent='📁 '+d;li.onclick=function(){document.getElementById('path').value=(p.replace(/\\$/,'')+'\\'+d);ls();};ul.appendChild(li);});
-  (j.files||[]).forEach(function(f){var li=document.createElement('li');li.textContent='📄 '+f;ul.appendChild(li);});
-  if(j.error){log('目录错误: '+j.error);}else{log('共 '+((j.dirs||[]).length)+' 个子目录, '+((j.files||[]).length)+' 个文件');}
+  var p=base(); var r=await fetch('/fs/list?path='+encodeURIComponent(p)); var j=await r.json();
+  var box=document.getElementById('list'); box.innerHTML='';
+  if(j.error){box.innerHTML='<div class="empty">'+esc(j.error)+'</div>';return;}
+  document.getElementById('curdir').textContent=p;
+  (j.dirs||[]).forEach(function(d){var el=document.createElement('div');el.className='item';
+    el.innerHTML='<span style="margin-right:6px">📁</span><span class="nm">'+esc(d)+'</span>';
+    el.onclick=function(){document.getElementById('path').value=p.replace(/\\\\$/,'')+'\\\\'+d;ls();};box.appendChild(el);});
+  (j.files||[]).forEach(function(f){var el=document.createElement('div');el.className='item';
+    el.innerHTML='<span style="margin-right:6px">📄</span><span class="nm">'+esc(f)+'</span><a href="/download?path='+encodeURIComponent(p.replace(/\\\\$/,'')+'\\\\'+f)+'">下载</a>';
+    el.querySelector('a').onclick=function(){addRec('sent',f,'');};box.appendChild(el);});
+  if(!(j.dirs||[]).length && !(j.files||[]).length) box.innerHTML='<div class="empty">空目录</div>';
 }
-async function up(){
-  var p=document.getElementById('path').value;
-  var fs=document.getElementById('f').files;
-  if(!fs.length){log('请先选文件');return;}
-  var fd=new FormData();
-  for(var i=0;i<fs.length;i++)fd.append('f',fs[i]);
-  log('上传中...');
-  var r=await fetch('/upload?path='+encodeURIComponent(p),{method:'POST',body:fd});
-  var j=await r.json();
-  log(j.ok?('✅ 已保存到 '+j.path+'\n'+j.saved.join('\n')):('❌ '+j.error));
-  ls();
+function dlFiles(){ls();document.getElementById('list').scrollIntoView({behavior:'smooth'});}
+function upload(files){
+  if(!files||!files.length)return;
+  var p=base();
+  for(var i=0;i<files.length;i++){ (function(file){
+    var id='p'+Math.random().toString(36).slice(2);
+    var row=document.createElement('div');row.className='item';row.id=id;
+    row.innerHTML='<span class="nm">'+esc(file.name)+'</span><span class="sz" id="'+id+'_s">0%</span><div class="bar" id="'+id+'_b" style="display:block"><i></i></div>';
+    document.getElementById('prog').appendChild(row);
+    document.getElementById('nprog').textContent=document.querySelectorAll('#prog .item').length;
+    var fd=new FormData();fd.append('f',file);
+    var xhr=new XMLHttpRequest();xhr.open('POST','/upload?path='+encodeURIComponent(p));
+    xhr.upload.onprogress=function(e){if(e.lengthComputable){var pc=Math.round(e.loaded/e.total*100);document.getElementById(id+'_s').textContent=pc+'%';document.querySelector('#'+id+'_b i').style.width=pc+'%';}};
+    xhr.onload=function(){try{var j=JSON.parse(xhr.responseText);if(j.ok){document.getElementById(id+'_s').textContent='完成';addRec('recv',file.name,fmt(file.size));}else{document.getElementById(id+'_s').textContent='失败';}}catch(e){document.getElementById(id+'_s').textContent='失败';}
+      setTimeout(function(){row.remove();document.getElementById('nprog').textContent=document.querySelectorAll('#prog .item').length;},1200);};
+    xhr.onerror=function(){document.getElementById(id+'_s').textContent='网络错误'};
+    xhr.send(fd);
+  })(files[i]); }
 }
-ls();
+document.getElementById('f1').onchange=function(){upload(this.files)};
+document.getElementById('f2').onchange=function(){upload(this.files)};
+render();ls();
 </script></body></html>"""
 
 async def files_page(request):
@@ -377,6 +426,16 @@ async def offer(request):
     ans=await pc.createAnswer(); await pc.setLocalDescription(ans)
     return web.json_response({"sdp":pc.localDescription.sdp,"type":pc.localDescription.type})
 
+
+async def download(request):
+    if not authed(request): return web.Response(status=403)
+    p = request.query.get("path","")
+    real = os.path.abspath(p)
+    if not os.path.isfile(real):
+        return web.Response(status=404, text="not found")
+    fn = os.path.basename(real)
+    return web.FileResponse(real, headers={"Content-Disposition": 'attachment; filename="%s"' % fn})
+
 async def on_shutdown(app):
     await asyncio.gather(*[pc.close() for pc in pcs]); pcs.clear()
 
@@ -385,7 +444,7 @@ def main():
     app.router.add_get("/",index); app.router.add_get("/__m/status",status)
     app.router.add_get("/lockstate",lockstate); app.router.add_get("/monitors",monitors)
     app.router.add_get("/select",select); app.router.add_post("/offer",offer)
-    app.router.add_get("/files",files_page); app.router.add_get("/fs/list",fs_list); app.router.add_post("/upload",upload)
+    app.router.add_get("/files",files_page); app.router.add_get("/fs/list",fs_list); app.router.add_post("/upload",upload); app.router.add_get("/download",download)
     app.on_shutdown.append(on_shutdown)
     ctx=ssl.create_default_context(ssl.Purpose.CLIENT_AUTH); ctx.load_cert_chain(str(CERT),str(KEY))
     get_input()

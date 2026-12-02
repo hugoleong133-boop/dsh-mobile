@@ -24,6 +24,22 @@ COOKIE = "rcw"
 # 当前显示的显示器索引（mss.monitors: 0=全部, 1..N=各屏）
 CUR_MON = 1
 
+MON_RECT = {"left": 0, "top": 0, "width": 1920, "height": 1080}
+VIRT_RECT = {"left": 0, "top": 0, "width": 1920, "height": 1080}
+
+def refresh_rects():
+    global MON_RECT, VIRT_RECT
+    try:
+        mm = mss.mss().monitors
+        v = mm[0]
+        VIRT_RECT = {"left": v["left"], "top": v["top"], "width": v["width"], "height": v["height"]}
+        idx = CUR_MON if 0 <= CUR_MON < len(mm) else 1
+        c = mm[idx]
+        MON_RECT = {"left": c["left"], "top": c["top"], "width": c["width"], "height": c["height"]}
+    except Exception:
+        pass
+
+
 def authed(req): return req.cookies.get(COOKIE) == TOKEN
 
 # ---------- 输入 ----------
@@ -213,6 +229,7 @@ async def select(request):
     global CUR_MON
     try: CUR_MON=int(request.query.get("i","1"))
     except Exception: CUR_MON=1
+    refresh_rects()
     return web.json_response({"ok":True,"cur":CUR_MON})
 
 async def offer(request):
@@ -225,7 +242,10 @@ async def offer(request):
         def on_msg(message):
             try:
                 m=json.loads(message); t=m.get("t")
-                if t=="m": inject("m %d %d"%(m["x"],m["y"]))
+                if t=="m":
+                    if CUR_MON == 1:
+                        inject("m %d %d" % (int(m["x"]), int(m["y"])))
+                    # 其它屏：坐标受本机多适配器影响无法可靠映射，交给 VNC 通道控制
                 elif t=="ld": inject("ld")
                 elif t=="lu": inject("lu")
                 elif t=="rd": inject("rd")
@@ -253,6 +273,7 @@ def main():
     app.on_shutdown.append(on_shutdown)
     ctx=ssl.create_default_context(ssl.Purpose.CLIENT_AUTH); ctx.load_cert_chain(str(CERT),str(KEY))
     get_input()
+    refresh_rects()
     print("[rcw] https://0.0.0.0:%d WebRTC zoom+multimon"%PORT,flush=True)
     web.run_app(app,host="0.0.0.0",port=PORT,ssl_context=ctx,print=None)
 

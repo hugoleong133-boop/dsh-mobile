@@ -262,34 +262,54 @@ setTimeout(() => { statusProbeRefreshAsync(); }, 1500);
 let __statusWarmTimer = setInterval(() => { statusProbeRefreshAsync(); }, 30000);
 if (__statusWarmTimer.unref) __statusWarmTimer.unref();
 
-function discoverUpstream(force = false) {
+function discoverUpstream(force = false, allowSync = false) {
   const now = Date.now();
   if (!force && now - UP.lastProbe < PROBE_COOLDOWN_MS) return UP.lastProbeResult;
   UP.lastProbe = now;
 
-  const pids = dshPids();
+  /* 关键：这里绝不能调用同步的 tasklist / netstat。
+     它们是 execFileSync，会把 Node 的事件循环卡住 1~8 秒；
+     手机任何一个请求撞上就超时（-1001），表现就是「时好时坏」。
+     改用后台异步探针（statusProbeRefreshAsync）维护的缓存值。 */
+  const probe = statusProbeCached();
+  let pids = (probe && probe.pids) || [];
+  let ports = (probe && probe.ports) || [];
+
   if (pids.length === 0) {
+    if (allowSync) {
+      // 只在启动那一刻允许同步探一次，保证首屏可用
+      pids = dshPids();
+      ports = pids.length ? listenerPorts(pids) : [];
+      if (pids.length) __statusCache = { at: Date.now(), pids, ports };
+    } else {
+      // 缓存为空：发起后台刷新，本次直接返回 0，不阻塞
+      statusProbeRefreshAsync();
+      UP.lastProbeResult = 0;
+      return 0;
+    }
+  } else if (force) {
+    // 有缓存但被要求强制重探：后台刷新，本次仍用缓存值
+    statusProbeRefreshAsync();
+  }
+
+  if (pids.length === 0 || ports.length === 0) {
     UP.lastProbeResult = 0;
     return 0;
   }
-  const ports = listenerPorts(pids);
-  if (ports.length === 0) {
-    UP.lastProbeResult = 0;
-    return 0;
-  }
+
   const chosen = ports.includes(UP.lastGood) ? UP.lastGood : ports[0];
   UP.lastProbeResult = chosen;
   if (chosen !== UP.port) {
-    const from = UP.port || '自动';
+    const from = UP.port || 'auto';
     UP.port = chosen;
     UP.lastGood = chosen;
-    console.log(`[upstream] ${from} -> ${chosen}（DSH 换了监听端口）`);
+    console.log(`[upstream] ${from} -> ${chosen}`);
   }
   return chosen;
 }
 
 if (autoUpstream) {
-  const found = discoverUpstream(true);
+  const found = discoverUpstream(true, true);
   if (found === 0) {
     console.error('[upstream] 现在没发现监听的 DeepSeek Harness；代理继续跑，收到请求时会再探。');
   }
@@ -671,7 +691,7 @@ function handleProxy(req, res, attempt = 1) {
     });
   });
 
-  upstream.on('error', (err) => {
+  upstream.on('error', async (err) => {
     if (res.headersSent) {
       res.destroy();
       return;
@@ -680,8 +700,14 @@ function handleProxy(req, res, attempt = 1) {
     // DSH 重启换了端口时，老端口是 ECONNREFUSED。GET/HEAD 无副作用，重探一次再打。
     if (canRetry && (err.code === 'ECONNREFUSED' || err.code === 'EHOSTUNREACH' || err.code === 'ECONNRESET')) {
       const before = UP.port;
-      const found = discoverUpstream(true);
-      if (found > 0 && found !== before) {
+      // 异步重探（约 200ms，不阻塞事件循环），拿到新端口再重试一次
+      try { await statusProbeRefreshAsync(); } catch {}
+      const probe = statusProbeCached();
+      const ports = (probe && probe.ports) || [];
+      const chosen = ports.includes(UP.lastGood) ? UP.lastGood : (ports[0] || 0);
+      if (chosen > 0 && chosen !== before) {
+        UP.port = chosen;
+        UP.lastGood = chosen;
         handleProxy(req, res, attempt + 1);
         return;
       }
@@ -709,8 +735,12 @@ function handle(req, res) {
   // 临时访问日志：排查「手机打开微信条目却显示别的页面」
   // 临时访问日志：排查「手机打开微信条目却显示别的页面」
   try {
+    const __accPath = path.join(HERE, 'access.log');
+    if (existsSync(__accPath) && statSync(__accPath).size > 4 * 1024 * 1024) {
+      try { renameSync(__accPath, path.join(HERE, 'access.1.log')); } catch {}
+    }
     appendFileSync(
-      path.join(HERE, 'access.log'),
+      __accPath,
       new Date().toISOString() + ' ' + req.method + ' ' + pathname +
       (url.search ? '?k=' + url.searchParams.get('k') : '') +
       ' ua=' + String(req.headers['user-agent'] || '').slice(0, 40) + '\n'

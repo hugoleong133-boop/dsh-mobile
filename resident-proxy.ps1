@@ -33,6 +33,32 @@ function Test-Port([int]$p) {
     catch { return $false } finally { $c.Close() }
 }
 
+# 解析 DSH_HOME
+# SYSTEM 身份下 $env:USERPROFILE 指向 systemprofile，start.ps1 会因此找不到 node。
+# 这里扫一遍 C:\Users\*\\.dsh 找到真正带 dsh 运行时的那份，通过环境变量传给子进程。
+$dshHome = $null
+$probe = {
+    param($h)
+    $h -and (Test-Path (Join-Path $h 'dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe'))
+}
+if ($env:DSH_HOME -and (& $probe $env:DSH_HOME)) { $dshHome = $env:DSH_HOME }
+if (-not $dshHome) {
+    $uHome = Join-Path $env:USERPROFILE '.dsh'
+    if (& $probe $uHome) { $dshHome = $uHome }
+}
+if (-not $dshHome) {
+    foreach ($u in (Get-ChildItem 'C:\Users' -Directory -ErrorAction SilentlyContinue)) {
+        $h = Join-Path $u.FullName '.dsh'
+        if (& $probe $h) { $dshHome = $h; break }
+    }
+}
+if ($dshHome) {
+    $env:DSH_HOME = $dshHome
+    Write-Log "DSH_HOME=$dshHome"
+} else {
+    Write-Log "警告: 没找到 DSH 运行时目录，start.ps1 可能起不来"
+}
+
 Write-Log "守护(SYSTEM)启动，端口 $Port"
 
 $fails = 0

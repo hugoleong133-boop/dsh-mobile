@@ -1,69 +1,75 @@
 ﻿# 把「代理守护」改成 SYSTEM 后台任务：彻底无窗口、注销也不停
 #
-# 需要管理员权限，脚本会自己请求提权。
-#
-# 做完之后：
-#   dsh-guardian        SYSTEM / 开机启动 / 无窗口 / 注销也运行   ← 守护代理
-#   dsh-mobile          用户登录时启动 DSH 本体（一次，桌面里可见）
-#   dsh-mobile-resident 停用（它是以用户态跑的旧守护，就是会闪窗的那个）
+# 由同目录的 run-install.cmd 以管理员身份调用。
+# 全过程写入 install-guardian.log，出错也不会闪退。
 
-$ErrorActionPreference = 'Stop'
-
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin) {
-    Write-Host '需要管理员权限，正在请求提权...' -ForegroundColor Yellow
-    try {
-        Start-Process -FilePath 'powershell.exe' -Verb RunAs `
-            -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`""
-    } catch {
-        Write-Host '提权被取消。请右键本脚本 → 以管理员身份运行。' -ForegroundColor Red
-    }
-    exit
-}
-
+$ErrorActionPreference = 'Continue'
 $here = 'D:\Ai\DSH\腳本\dsh-mobile'
+$log = Join-Path $here 'install-guardian.log'
+
+function Log($m) {
+    $line = "[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m
+    Write-Host $line
+    try { Add-Content -Path $log -Value $line -Encoding UTF8 } catch {}
+}
+
+Log "==== 开始安装后台守护 ===="
+
+# --- 权限检查 ---
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+Log "当前是否管理员: $isAdmin"
+if (-not $isAdmin) {
+    Log "不是管理员，退出。请通过 run-install.cmd 启动。"
+    Read-Host '按回车关闭'
+    exit 1
+}
+
 $guard = Join-Path $here 'resident-proxy.ps1'
+Log "守护脚本: $guard 存在=$(Test-Path $guard)"
 if (-not (Test-Path $guard)) {
-    Write-Host "找不到守护脚本: $guard" -ForegroundColor Red
-    Read-Host '按回车关闭'; exit 1
+    Log "找不到 resident-proxy.ps1，终止"
+    Read-Host '按回车关闭'
+    exit 1
 }
 
-Write-Host '以管理员身份运行中' -ForegroundColor Green
+try {
+    # 1) 删除同名旧任务
+    Log "删除旧 dsh-guardian（如存在）"
+    & schtasks /Delete /TN "dsh-guardian" /F *>&1 | ForEach-Object { Log "  $_" }
 
-# --- 1) 删掉旧的同名任务（若存在）---
-schtasks /Delete /TN "dsh-guardian" /F 2>$null | Out-Null
+    # 2) 创建 SYSTEM 任务
+    $tr = 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $guard + '" -Port 8765'
+    Log "创建 SYSTEM 任务: $tr"
+    & schtasks /Create /TN "dsh-guardian" /TR $tr /SC ONSTART /RU "SYSTEM" /RL HIGHEST /F *>&1 | ForEach-Object { Log "  $_" }
 
-# --- 2) 创建 SYSTEM 任务：开机启动，Session 0，无窗口 ---
-$tr = 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $guard + '" -Port 8765'
-schtasks /Create /TN "dsh-guardian" /TR $tr /SC ONSTART /RU "SYSTEM" /RL HIGHEST /F 2>&1 | ForEach-Object { "  $_" }
+    $created = Get-ScheduledTask -TaskName 'dsh-guardian' -ErrorAction SilentlyContinue
+    Log "dsh-guardian 创建结果: $(if ($created) { '成功' } else { '失败' })"
 
-# --- 3) 停用会闪窗的旧守护 ---
-Disable-ScheduledTask -TaskName 'dsh-mobile-resident' -ErrorAction SilentlyContinue | Out-Null
-Write-Host '  已停用 dsh-mobile-resident（旧的用户态守护）'
+    # 3) 停用旧的用户态守护
+    Disable-ScheduledTask -TaskName 'dsh-mobile-resident' -ErrorAction SilentlyContinue | Out-Null
+    Log "已停用 dsh-mobile-resident"
 
-# --- 4) 确保 DSH 本体在登录时启动（用户会话，界面可见）---
-Enable-ScheduledTask -TaskName 'dsh-mobile' -ErrorAction SilentlyContinue | Out-Null
-Write-Host '  已启用 dsh-mobile（登录时拉起 DSH 本体）'
+    # 4) 启用 DSH 本体登录自启
+    Enable-ScheduledTask -TaskName 'dsh-mobile' -ErrorAction SilentlyContinue | Out-Null
+    Log "已启用 dsh-mobile"
 
-# --- 5) 立刻启动守护 ---
-schtasks /Run /TN "dsh-guardian" 2>&1 | ForEach-Object { "  $_" }
+    # 5) 启动守护
+    & schtasks /Run /TN "dsh-guardian" *>&1 | ForEach-Object { Log "  $_" }
 
-Start-Sleep -Seconds 12
+    Start-Sleep -Seconds 12
 
-Write-Host ''
-Write-Host '=== 结果 ===' -ForegroundColor Cyan
-foreach ($n in @('dsh-guardian','dsh-mobile','dsh-mobile-resident')) {
-    $t = Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue
-    if ($t) {
-        $who = $t.Principal.UserId
-        Write-Host ("  {0,-20} 状态={1,-9} 身份={2}" -f $n, $t.State, $who)
-    } else {
-        Write-Host ("  {0,-20} 不存在" -f $n) -ForegroundColor DarkGray
+    Log "=== 结果 ==="
+    foreach ($n in @('dsh-guardian', 'dsh-mobile', 'dsh-mobile-resident')) {
+        $t = Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue
+        if ($t) { Log ("  {0,-20} 状态={1,-9} 身份={2}" -f $n, $t.State, $t.Principal.UserId) }
+        else { Log ("  {0,-20} 不存在" -f $n) }
     }
+    $p = Get-NetTCPConnection -State Listen -LocalPort 8765 -ErrorAction SilentlyContinue
+    Log ("  8765: " + $(if ($p) { '在听 OK' } else { '无监听' }))
+    Log "==== 安装结束 ===="
+} catch {
+    Log "发生异常: $($_.Exception.Message)"
+    Log $_.ScriptStackTrace
 }
-$port = Get-NetTCPConnection -State Listen -LocalPort 8765 -ErrorAction SilentlyContinue
-if ($port) { Write-Host '  8765: 在听 ✅' -ForegroundColor Green } else { Write-Host '  8765: 无监听（稍等几秒再看）' -ForegroundColor Yellow }
 
-Write-Host ''
-Write-Host '完成。守护现在以 SYSTEM 身份运行，不会再有窗口，注销也不会停。' -ForegroundColor Green
-Read-Host '按回车关闭'
+Read-Host '完成，按回车关闭此窗口'

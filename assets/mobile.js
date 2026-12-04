@@ -385,62 +385,28 @@
   })();
 
 
-  // ---------------------------------------------------------------- 隐藏重复的徽标入口
+  // ---------------------------------------------------------------- 隐藏右下角悬浮按钮
   //
-  // Xsdsh-purge 同时提供两个入口：顶部/首页的「Xsdsh-purge」徽标（.xsdsh-launch）
-  // 和输入框工具行里的「清洗面板」按钮，两者打开同一个面板。
-  // 按要求保留工具行按钮、隐藏徽标。
-  // 只在确认工具行按钮确实渲染出来之后才隐藏徽标，避免两个入口都没了。
+  // Xsdsh-purge 在窗口右下角放了一个固定悬浮按钮 .xsdsh-launch
+  // （position:fixed; right:16px; bottom:16px）。
+  // 手机上它会挡住输入区/发送键，需要隐藏；桌面端不经过本代理，不受影响。
+  // 只隐藏这一个悬浮按钮，其它入口（工具行「清洗面板」、页签/首页 chip）保持原样。
   (() => {
-    const findCard = () => {
-      let editor = null, best = 0;
-      document.querySelectorAll('div[contenteditable="true"], textarea').forEach((el) => {
-        const r = el.getBoundingClientRect();
-        const a = r.width * r.height;
-        if (a > best) { best = a; editor = el; }
-      });
-      if (!editor || best < 4000) return null;
-      let card = editor;
-      for (let i = 0; i < 8 && card && card !== document.body; i++) {
-        const cs = getComputedStyle(card);
-        const r = card.getBoundingClientRect();
-        if ((parseFloat(cs.borderTopLeftRadius) || 0) >= 6 && r.width >= 200) break;
-        card = card.parentElement;
-      }
-      return (card && card !== document.body) ? card : null;
-    };
-
-    const hasToolbarButton = () => {
-      // 工具行里的清洗开关本体（.xsdsh-clean-switch）。存在才说明保留的入口在，
-      // 这时隐藏徽标才安全。文字匹配作为兜底。
-      if (document.querySelector('.xsdsh-clean-switch, [class*="xsdsh-clean-switch"]')) return true;
-      const card = findCard();
-      if (!card) return false;
-      let found = false;
-      card.querySelectorAll('button, [role="button"], [role="switch"]').forEach((b) => {
-        const txt = (b.textContent || '').replace(/\s+/g, '');
-        if (txt.indexOf('清洗面板') === 0 && txt.length <= 12) found = true;
-      });
-      return found;
-    };;
-
     const hideOnce = () => {
-      if (!hasToolbarButton()) return;
-      document.querySelectorAll('.xsdsh-hero-chip, .xsdsh-tab-chip, .xsdsh-launch, [data-testid="Xsdsh-purge-hero-chip"], [data-testid="Xsdsh-purge-tab-chip"], [data-testid="Xsdsh-purge-launch"]').forEach((el) => {
+      document.querySelectorAll('.xsdsh-launch, [data-testid="Xsdsh-purge-launch"]').forEach((el) => {
         el.style.display = 'none';
         el.setAttribute('data-dshm-hidden', '1');
       });
     };
-
     let timer = null;
     const schedule = () => {
       if (timer) return;
-      timer = setTimeout(() => { timer = null; try { hideOnce(); } catch (e) {} }, 200);
+      timer = setTimeout(() => { timer = null; try { hideOnce(); } catch (e) {} }, 150);
     };
     window.addEventListener('resize', schedule, { passive: true });
     let ticks = 0;
-    const iv = setInterval(() => { schedule(); if (++ticks >= 15) clearInterval(iv); }, 1000);
-    try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
+    const iv = setInterval(() => { schedule(); if (++ticks >= 20) clearInterval(iv); }, 800);
+    try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-open', 'class', 'style'] }); } catch (e) {}
     schedule();
   })();
 

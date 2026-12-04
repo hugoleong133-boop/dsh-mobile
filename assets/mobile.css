@@ -156,17 +156,16 @@ html[data-dshm-keyboard] #root {
     white-space: nowrap;
   }
 }
+
 /*
- * 隐藏 Xsdsh-purge 的徽标入口，保留输入框工具行里的「清洗面板」按钮。
- * 两者打开同一个面板，重复。
- * 用 :has() 做安全条件：只有工具行开关(.xsdsh-clean-switch)确实存在时才隐藏徽标，
- * 避免把唯一入口也藏了（iOS 16+ / 现代 WebKit 支持 :has）。
+ * 隐藏 Xsdsh-purge 的右下角悬浮按钮（.xsdsh-launch）。
+ * 它在手机上固定悬浮在 right:16px / bottom:16px，会挡住输入区和发送键。
+ * 本样式表只由 dsh-mobile 代理注入，且限定小屏，所以电脑端完全不受影响。
+ * 其它入口（工具行「清洗面板」、页签 chip、首页 chip）都保留。
  */
-body:has(.xsdsh-clean-switch) .xsdsh-hero-chip,
-body:has(.xsdsh-clean-switch) .xsdsh-tab-chip,
-body:has(.xsdsh-clean-switch) .xsdsh-launch,
-body:has([class*="xsdsh-clean-switch"]) .xsdsh-hero-chip,
-body:has([class*="xsdsh-clean-switch"]) .xsdsh-tab-chip,
-body:has([class*="xsdsh-clean-switch"]) .xsdsh-launch {
-  display: none !important;
+@media (max-width: 900px) {
+  .xsdsh-launch,
+  [data-testid="Xsdsh-purge-launch"] {
+    display: none !important;
+  }
 }

@@ -411,19 +411,22 @@
     };
 
     const hasToolbarButton = () => {
+      // 工具行里的清洗开关本体（.xsdsh-clean-switch）。存在才说明保留的入口在，
+      // 这时隐藏徽标才安全。文字匹配作为兜底。
+      if (document.querySelector('.xsdsh-clean-switch, [class*="xsdsh-clean-switch"]')) return true;
       const card = findCard();
       if (!card) return false;
       let found = false;
-      card.querySelectorAll('button, [role="button"]').forEach((b) => {
+      card.querySelectorAll('button, [role="button"], [role="switch"]').forEach((b) => {
         const txt = (b.textContent || '').replace(/\s+/g, '');
         if (txt.indexOf('清洗面板') === 0 && txt.length <= 12) found = true;
       });
       return found;
-    };
+    };;
 
     const hideOnce = () => {
       if (!hasToolbarButton()) return;
-      document.querySelectorAll('.xsdsh-launch, [data-testid="Xsdsh-purge-launch"]').forEach((el) => {
+      document.querySelectorAll('.xsdsh-hero-chip, .xsdsh-tab-chip, .xsdsh-launch, [data-testid="Xsdsh-purge-hero-chip"], [data-testid="Xsdsh-purge-tab-chip"], [data-testid="Xsdsh-purge-launch"]').forEach((el) => {
         el.style.display = 'none';
         el.setAttribute('data-dshm-hidden', '1');
       });

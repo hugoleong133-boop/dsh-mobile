@@ -235,13 +235,73 @@ function listenerPortsAsync(pids) {
   });
 }
 
+/**
+ * DSH 会同时监听好几个端口（例如 56360/56376/56396/58628），
+ * 其中只有一个是真的 Web GUI（HTTP），其余可能是 TLS 或内部服务。
+ * 早期按"最小端口"选，结果挑到非 HTTP 端口，代理就报
+ *   Parse Error: Expected HTTP/, RTSP/ or ICE/
+ * 这里对每个候选端口发一次 GET /，只接受能返回 HTTP 响应的那个。
+ * 401/403 也算（说明是 HTTP，只是要鉴权，代理会补 cookie）。
+ */
+function probeOneHttpPort(port) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (ok) => { if (!done) { done = true; resolve(ok) } };
+    try {
+      const req = http.request(
+        { host: '127.0.0.1', port, method: 'GET', path: '/', timeout: 1200,
+          headers: { 'user-agent': 'dsh-mobile-probe' } },
+        (res) => {
+          const ct = String(res.headers['content-type'] || '');
+          res.resume();
+          // 只要能返回 HTTP 状态码就说明是 HTTP 服务
+          const goodStatus = [200, 201, 204, 301, 302, 303, 307, 308, 401, 403].includes(res.statusCode || 0);
+          const isHtml = ct.includes('text/html');
+          // 明确排除纯 404（多为别的 API 服务）
+          if (goodStatus || isHtml) finish(true);
+          else if (res.statusCode === 404) finish(false);
+          else finish(true);
+        },
+      );
+      req.on('timeout', () => { try { req.destroy() } catch {} ; finish(false) });
+      req.on('error', () => finish(false));
+      req.end();
+    } catch (e) { finish(false) }
+  });
+}
+
+async function pickHttpPortAsync(ports) {
+  if (!ports || ports.length === 0) return 0;
+  if (ports.length === 1) return ports[0];
+  // 并发探测，但要按原顺序取第一个通过的（低端口优先无意义，这里按端口升序）
+  const sorted = ports.slice().sort((a, b) => a - b);
+  const results = await Promise.all(sorted.map((p) => probeOneHttpPort(p)));
+  for (let i = 0; i < sorted.length; i++) {
+    if (results[i]) return sorted[i];
+  }
+  return sorted[0];
+}
+
 async function statusProbeRefreshAsync() {
   if (__statusRefreshing) return;
   __statusRefreshing = true;
   try {
     const pids = await dshPidsAsync();
     const ports = pids.length ? await listenerPortsAsync(pids) : [];
-    __statusCache = { at: Date.now(), pids, ports };
+    const httpPort = ports.length ? await pickHttpPortAsync(ports) : 0;
+    __statusCache = { at: Date.now(), pids, ports, httpPort };
+    // 探测确认了「真正讲 HTTP」的端口之后，立刻把上游切过去。
+    // 启动瞬间缓存还是空的，只能先按最小端口兜底；这里做一次纠正，
+    // 否则会一直把请求发到非 HTTP 端口，报 Parse Error。
+    try {
+      if (httpPort && httpPort !== UP.port && ports.includes(httpPort)) {
+        const from = UP.port || 'auto';
+        UP.port = httpPort;
+        UP.lastGood = httpPort;
+        UP.lastProbeResult = httpPort;
+        console.log(`[upstream] ${from} -> ${httpPort} (http)`);
+      }
+    } catch {}
   } catch {
     /* 忽略，保留旧缓存 */
   } finally {
@@ -297,7 +357,11 @@ function discoverUpstream(force = false, allowSync = false) {
     return 0;
   }
 
-  const chosen = ports.includes(UP.lastGood) ? UP.lastGood : ports[0];
+  const httpPort = (probe && probe.httpPort) || 0;
+  let chosen;
+  if (httpPort && ports.includes(httpPort)) chosen = httpPort;
+  else if (UP.lastGood && ports.includes(UP.lastGood)) chosen = UP.lastGood;
+  else chosen = ports[0];
   UP.lastProbeResult = chosen;
   if (chosen !== UP.port) {
     const from = UP.port || 'auto';
@@ -633,7 +697,7 @@ function wantsHtml(req) {
 
 function handleProxy(req, res, attempt = 1) {
   const bodyless = req.method === 'GET' || req.method === 'HEAD';
-  const canRetry = attempt === 1 && bodyless && autoUpstream;
+  const canRetry = attempt <= 8 && bodyless && autoUpstream;
 
   if (UP.port === 0) {
     if (discoverUpstream(true) === 0) {
@@ -698,13 +762,20 @@ function handleProxy(req, res, attempt = 1) {
     }
 
     // DSH 重启换了端口时，老端口是 ECONNREFUSED。GET/HEAD 无副作用，重探一次再打。
-    if (canRetry && (err.code === 'ECONNREFUSED' || err.code === 'EHOSTUNREACH' || err.code === 'ECONNRESET')) {
+    if (canRetry && (err.code === 'ECONNREFUSED' || err.code === 'EHOSTUNREACH' || err.code === 'ECONNRESET' || err.code === 'HPE_INVALID_CONSTANT' || err.code === 'EPROTO')) {
       const before = UP.port;
       // 异步重探（约 200ms，不阻塞事件循环），拿到新端口再重试一次
       try { await statusProbeRefreshAsync(); } catch {}
       const probe = statusProbeCached();
       const ports = (probe && probe.ports) || [];
-      const chosen = ports.includes(UP.lastGood) ? UP.lastGood : (ports[0] || 0);
+      // 优先换成探测确认过的 HTTP 端口，其次换下一个候选
+      const hp = (probe && probe.httpPort) || 0;
+      let chosen = 0;
+      if (hp && ports.includes(hp)) chosen = hp;
+      else {
+        const idx = ports.indexOf(before);
+        chosen = ports[(idx + 1) % ports.length] || 0;
+      }
       if (chosen > 0 && chosen !== before) {
         UP.port = chosen;
         UP.lastGood = chosen;

@@ -385,12 +385,12 @@
   })();
 
 
-  // ---------------------------------------------------------------- 隐藏重复的清洗面板按钮
+  // ---------------------------------------------------------------- 隐藏重复的徽标入口
   //
-  // Xsdsh-purge 插件同时挂了两个入口：顶部/首页的「Xsdsh-purge」徽标，
-  // 以及输入框右侧工具行里的「清洗面板」按钮 —— 点开是同一个面板。
-  // 手机窄屏工具行本来就挤，这里把工具行里那个重复的隐藏掉，
-  // 只保留徽标入口；且只在确认徽标存在时才隐藏，避免把唯一入口也删了。
+  // Xsdsh-purge 同时提供两个入口：顶部/首页的「Xsdsh-purge」徽标（.xsdsh-launch）
+  // 和输入框工具行里的「清洗面板」按钮，两者打开同一个面板。
+  // 按要求保留工具行按钮、隐藏徽标。
+  // 只在确认工具行按钮确实渲染出来之后才隐藏徽标，避免两个入口都没了。
   (() => {
     const findCard = () => {
       let editor = null, best = 0;
@@ -410,19 +410,22 @@
       return (card && card !== document.body) ? card : null;
     };
 
-    const hideOnce = () => {
-      // 徽标入口存在才动手
-      const badge = document.querySelector('[data-testid="Xsdsh-purge-launch"], .xsdsh-launch');
-      if (!badge) return;
+    const hasToolbarButton = () => {
       const card = findCard();
-      if (!card) return;
+      if (!card) return false;
+      let found = false;
       card.querySelectorAll('button, [role="button"]').forEach((b) => {
         const txt = (b.textContent || '').replace(/\s+/g, '');
-        // 只匹配工具行里那个「清洗面板」，长度限制避免误伤大段文字
-        if (txt.indexOf('清洗面板') === 0 && txt.length <= 12) {
-          b.style.display = 'none';
-          b.setAttribute('data-dshm-hidden', '1');
-        }
+        if (txt.indexOf('清洗面板') === 0 && txt.length <= 12) found = true;
+      });
+      return found;
+    };
+
+    const hideOnce = () => {
+      if (!hasToolbarButton()) return;
+      document.querySelectorAll('.xsdsh-launch, [data-testid="Xsdsh-purge-launch"]').forEach((el) => {
+        el.style.display = 'none';
+        el.setAttribute('data-dshm-hidden', '1');
       });
     };
 

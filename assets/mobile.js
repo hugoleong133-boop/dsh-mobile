@@ -384,6 +384,60 @@
     schedule();
   })();
 
+
+  // ---------------------------------------------------------------- 隐藏重复的清洗面板按钮
+  //
+  // Xsdsh-purge 插件同时挂了两个入口：顶部/首页的「Xsdsh-purge」徽标，
+  // 以及输入框右侧工具行里的「清洗面板」按钮 —— 点开是同一个面板。
+  // 手机窄屏工具行本来就挤，这里把工具行里那个重复的隐藏掉，
+  // 只保留徽标入口；且只在确认徽标存在时才隐藏，避免把唯一入口也删了。
+  (() => {
+    const findCard = () => {
+      let editor = null, best = 0;
+      document.querySelectorAll('div[contenteditable="true"], textarea').forEach((el) => {
+        const r = el.getBoundingClientRect();
+        const a = r.width * r.height;
+        if (a > best) { best = a; editor = el; }
+      });
+      if (!editor || best < 4000) return null;
+      let card = editor;
+      for (let i = 0; i < 8 && card && card !== document.body; i++) {
+        const cs = getComputedStyle(card);
+        const r = card.getBoundingClientRect();
+        if ((parseFloat(cs.borderTopLeftRadius) || 0) >= 6 && r.width >= 200) break;
+        card = card.parentElement;
+      }
+      return (card && card !== document.body) ? card : null;
+    };
+
+    const hideOnce = () => {
+      // 徽标入口存在才动手
+      const badge = document.querySelector('[data-testid="Xsdsh-purge-launch"], .xsdsh-launch');
+      if (!badge) return;
+      const card = findCard();
+      if (!card) return;
+      card.querySelectorAll('button, [role="button"]').forEach((b) => {
+        const txt = (b.textContent || '').replace(/\s+/g, '');
+        // 只匹配工具行里那个「清洗面板」，长度限制避免误伤大段文字
+        if (txt.indexOf('清洗面板') === 0 && txt.length <= 12) {
+          b.style.display = 'none';
+          b.setAttribute('data-dshm-hidden', '1');
+        }
+      });
+    };
+
+    let timer = null;
+    const schedule = () => {
+      if (timer) return;
+      timer = setTimeout(() => { timer = null; try { hideOnce(); } catch (e) {} }, 200);
+    };
+    window.addEventListener('resize', schedule, { passive: true });
+    let ticks = 0;
+    const iv = setInterval(() => { schedule(); if (++ticks >= 15) clearInterval(iv); }, 1000);
+    try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
+    schedule();
+  })();
+
   // ---------------------------------------------------------------- 录音结束通知
   //
   // 原生侧只有在网页真正请求麦克风时才把音频会话切到 playAndRecord，

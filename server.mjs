@@ -1145,7 +1145,7 @@ server.on('error', (err) => {
       try { server.close(); } catch {}
       setTimeout(() => {
         try {
-          server.listen(ARGS.port, ARGS.listen, () => {
+server.listen(ARGS.port, ARGS.listen, () => {
             console.error('[server] 重新绑定成功，端口', ARGS.port);
           });
         } catch (e) {
@@ -1168,9 +1168,19 @@ process.on('uncaughtException', (err) => {
   console.error(`[fatal] ${err && err.stack ? err.stack : err}`);
 });
 
-server.listen(ARGS.port, ARGS.listen, () => {
-  banner(ARGS.tlsCert ? 'https' : 'http');
-});
+async function __bootThenListen() {
+  if (autoUpstream) {
+    try {
+      await statusProbeRefreshAsync();
+      const hp = (__statusCache && __statusCache.httpPort) || 0;
+      if (hp) { UP.port = hp; UP.lastGood = hp; UP.lastProbeResult = hp; }
+    } catch {}
+  }
+  server.listen(ARGS.port, ARGS.listen, () => {
+    banner(ARGS.tlsCert ? 'https' : 'http');
+  });
+}
+__bootThenListen();
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {

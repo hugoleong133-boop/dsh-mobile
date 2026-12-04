@@ -126,3 +126,33 @@ html[data-dshm-keyboard] #root {
     max-width: 100%;
   }
 }
+
+/*
+ * 输入区工具行·通用兜底
+ * 插件（提问引导等）往工具行加控件后，窄屏容易整行顶出卡片。
+ * 这里对常见工具行容器统一允许换行：放得下时外观不变，放不下时才折行。
+ * 类名是哈希的，用 [class*=] 匹配后缀，兼容 _toolbar / _controls 等形态。
+ */
+@media (max-width: 620px) {
+  [class*='_toolbar'],
+  [class*='_controls'],
+  [class*='_actionBar'],
+  [class*='_composerRow'] {
+    flex-wrap: wrap !important;
+    row-gap: 6px;
+    column-gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  [class*='_toolbar'] > *,
+  [class*='_controls'] > *,
+  [class*='_actionBar'] > * {
+    min-width: 0;
+  }
+  .dshpf-chip {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

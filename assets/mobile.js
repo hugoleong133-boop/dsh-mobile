@@ -309,6 +309,81 @@
   })();
 
 
+
+  // ---------------------------------------------------------------- 输入区溢出自动修复
+  //
+  // 插件（如「提问引导」）往输入框工具行里加控件后，窄屏放不下，整行会顶出卡片，
+  // 按钮"飞"到卡片外面。前端是 CSS Modules 哈希类名，写死选择器不稳，
+  // 所以这里按"谁溢出就给谁换行"来修，不依赖类名。
+  (() => {
+    const isRowNoWrap = (el) => {
+      const cs = getComputedStyle(el);
+      return (cs.display === 'flex' || cs.display === 'inline-flex') &&
+             (cs.flexDirection === 'row' || cs.flexDirection === 'row-reverse') &&
+             cs.flexWrap === 'nowrap';
+    };
+
+    const fixOnce = () => {
+      // 找最大的可编辑区
+      let editor = null;
+      let best = 0;
+      document.querySelectorAll('div[contenteditable="true"], textarea').forEach((el) => {
+        const r = el.getBoundingClientRect();
+        const a = r.width * r.height;
+        if (a > best) { best = a; editor = el; }
+      });
+      if (!editor || best < 4000) return;
+
+      // 往上找"卡片"（有圆角、够宽的第一个祖先）
+      let card = editor;
+      for (let i = 0; i < 8 && card && card !== document.body; i++) {
+        const cs = getComputedStyle(card);
+        const r = card.getBoundingClientRect();
+        const radius = parseFloat(cs.borderTopLeftRadius) || 0;
+        if (radius >= 6 && r.width >= 200) break;
+        card = card.parentElement;
+      }
+      if (!card || card === document.body) return;
+
+      card.style.maxWidth = '100%';
+      card.style.boxSizing = 'border-box';
+
+      // 卡内任何水平溢出的一行 -> 允许换行
+      card.querySelectorAll('*').forEach((el) => {
+        if (!isRowNoWrap(el)) return;
+        if (el.scrollWidth > el.clientWidth + 2) {
+          el.style.flexWrap = 'wrap';
+          el.style.rowGap = '6px';
+          el.style.columnGap = '6px';
+          el.style.maxWidth = '100%';
+          el.style.minWidth = '0';
+          Array.prototype.forEach.call(el.children, (c) => {
+            c.style.minWidth = '0';
+            c.style.flexShrink = '0';
+          });
+        }
+      });
+    };
+
+    let timer = null;
+    const schedule = () => {
+      if (timer) return;
+      timer = setTimeout(() => { timer = null; try { fixOnce(); } catch (e) {} }, 150);
+    };
+
+    window.addEventListener('resize', schedule, { passive: true });
+    window.addEventListener('orientationchange', schedule, { passive: true });
+
+    let ticks = 0;
+    const iv = setInterval(() => { schedule(); if (++ticks >= 15) clearInterval(iv); }, 1000);
+
+    try {
+      new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+    } catch (e) {}
+
+    schedule();
+  })();
+
   // ---------------------------------------------------------------- 录音结束通知
   //
   // 原生侧只有在网页真正请求麦克风时才把音频会话切到 playAndRecord，

@@ -926,6 +926,8 @@
     const schedule = () => { if (t) return; t = setTimeout(() => { t = null; try { scan(); } catch (e) {} }, 400); };
     window.addEventListener('resize', schedule, { passive: true });
     setInterval(schedule, 2000);
+    // 强制清理：查看器工具栏那个旧按钮不再需要
+    setInterval(() => { const e = document.getElementById('dshm-viewer-dl'); if (e) e.remove(); }, 500);
     try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
     schedule();
   })();

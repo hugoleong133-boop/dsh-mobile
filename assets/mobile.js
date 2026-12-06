@@ -581,7 +581,7 @@
       btn.type = 'button';
       btn.textContent = '⤓';
       btn.title = '保存到手机';
-      btn.style.cssText = 'position:absolute;top:6px;right:6px;z-index:2147482000;width:30px;height:30px;'
+      btn.style.cssText = 'position:absolute;top:6px;left:6px;z-index:2147482000;width:30px;height:30px;'
         + 'border-radius:50%;border:none;background:rgba(0,0,0,.62);color:#fff;font-size:17px;line-height:30px;'
         + 'text-align:center;padding:0;box-shadow:0 1px 4px rgba(0,0,0,.4)';
       btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); save(src, imgName); }, true);

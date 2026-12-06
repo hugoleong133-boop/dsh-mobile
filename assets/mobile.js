@@ -531,8 +531,82 @@
       } catch (e) {}
       return _open.apply(this, arguments);
     };
+
+    // 暴露给后面的「每张图片/每个文件链接加保存按钮」用
+    try { window.__dshmSaveUrl = saveFromUrl; window.__dshmSaveFile = (u, n) => saveFromUrl(u, n || ''); } catch (e) {}
   })();
 
+
+
+  // ---------------------------------------------------------------- 给图片 / 文件链接加「保存」按钮
+  //
+  // DSH 的对话界面本身没有下载按钮：文件要么是内嵌图片，要么是 /api/file 链接。
+  // 这里自动给每个这样的图片加一个 ⤓ 角标、给每个链接加一个「保存」小按钮，
+  // 点了就通过原生通道把文件存到手机（分享面板）。
+  (() => {
+    const mark = 'data-dshm-dlbtn';
+
+    const save = (url, name) => {
+      try {
+        if (typeof window.__dshmSaveUrl === 'function') { window.__dshmSaveUrl(url, name || ''); }
+      } catch (e) {}
+    };
+
+    const isFileUrl = (u) => typeof u === 'string' && /\/api\/file(\?|$)/.test(u);
+
+    const addImgBtn = (img) => {
+      if (!img || img.getAttribute(mark)) return;
+      const src = img.currentSrc || img.src || '';
+      if (!isFileUrl(src)) return;
+      img.setAttribute(mark, '1');
+      const par = img.parentElement;
+      if (!par) return;
+      try {
+        const cs = getComputedStyle(par);
+        if (cs.position === 'static') par.style.position = 'relative';
+      } catch (e) {}
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = '⤓';
+      btn.title = '保存到手机';
+      btn.style.cssText = 'position:absolute;top:6px;right:6px;z-index:2147482000;width:30px;height:30px;'
+        + 'border-radius:50%;border:none;background:rgba(0,0,0,.62);color:#fff;font-size:17px;line-height:30px;'
+        + 'text-align:center;padding:0;box-shadow:0 1px 4px rgba(0,0,0,.4)';
+      btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); save(src); }, true);
+      par.appendChild(btn);
+    };
+
+    const addLinkBtn = (a2) => {
+      if (!a2 || a2.getAttribute(mark)) return;
+      const href = a2.href || a2.getAttribute('href') || '';
+      if (!isFileUrl(href)) return;
+      a2.setAttribute(mark, '1');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = '⤓ 保存';
+      btn.title = '保存到手机';
+      btn.style.cssText = 'margin-left:6px;padding:2px 8px;border-radius:6px;border:1px solid #4a4a4a;'
+        + 'background:rgba(255,255,255,.08);color:#ddd;font-size:12px;vertical-align:middle';
+      btn.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        save(href, a2.getAttribute('download') || '');
+      }, true);
+      try { a2.insertAdjacentElement('afterend', btn); } catch (e) { a2.parentElement && a2.parentElement.appendChild(btn); }
+    };
+
+    const enhance = () => {
+      document.querySelectorAll('img').forEach(addImgBtn);
+      document.querySelectorAll('a[href]').forEach(addLinkBtn);
+    };
+
+    let tmr = null;
+    const schedule = () => { if (tmr) return; tmr = setTimeout(() => { tmr = null; try { enhance(); } catch (e) {} }, 300); };
+    window.addEventListener('resize', schedule, { passive: true });
+    let n = 0;
+    const iv = setInterval(() => { schedule(); if (++n >= 20) clearInterval(iv); }, 1000);
+    try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
+    schedule();
+  })();
 
   // ---------------------------------------------------------------- 录音结束通知
   //

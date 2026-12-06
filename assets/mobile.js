@@ -623,12 +623,27 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       return false;
     };
 
+    // 当前选中的标签页如果是文件（标题以扩展名结尾），说明在文档预览页 → 一律隐藏
+    const activeTabIsFile = () => {
+      try {
+        const tabs = document.querySelectorAll('[role="tab"][aria-selected="true"],[role="tab"][data-state="active"]');
+        for (const tab of tabs) {
+          const txt = (tab.textContent || '').trim();
+          if (/\.(pdf|docx?|xlsx?|pptx?|txt|md|csv|zip|png|jpe?g|gif|webp|mp4|mov|mp3|wav)$/i.test(txt)) return true;
+        }
+      } catch (e) {}
+      return false;
+    };
+
     const shouldShow = (card) => {
       try {
         if (!card || !document.body.contains(card)) return false;
         const r = card.getBoundingClientRect();
-        if (r.width < 10 || r.bottom <= 0 || r.top >= innerHeight) return false;
+        // 虚拟列表的占位/离屏卡片：尺寸异常或不在视口，全部隐藏
+        if (r.width < innerWidth * 0.5 || r.height < 40) return false;
+        if (r.bottom <= 0 || r.top >= innerHeight) return false;
         if (previewOpen()) return false;
+        if (activeTabIsFile()) return false;
         return true;
       } catch (e) { return false; }
     };
@@ -675,7 +690,9 @@ window.__DSHM_JS_V = 'rb-20261206-2';
     const refreshAll = () => {
       try {
         document.querySelectorAll(BTN).forEach((b) => {
-          if (b.__card && b.__place) b.__place();
+          const card = b.__card;
+          if (!card || !document.body.contains(card)) { b.remove(); return; }
+          if (b.__place) b.__place();
         });
       } catch (e) {}
     };
@@ -770,6 +787,7 @@ window.__DSHM_JS_V = 'rb-20261206-2';
     window.addEventListener('resize', schedule, { passive: true });
     setInterval(() => { if (!document.hidden) { scan(); refreshAll(); } }, 8000);
     setInterval(() => { if (!document.hidden) refreshAll(); }, 600);
+    window.addEventListener('scroll', () => refreshAll(), { capture: true, passive: true });
     try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
     scan();
   })();

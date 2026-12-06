@@ -465,9 +465,12 @@ window.__DSHM_JS_V = 'rb-20261206-1';
       btn.setAttribute('data-dshm-cardbtn', '1');
       btn.textContent = '⤓';
       btn.title = '保存到手机';
-      btn.style.cssText = 'position:absolute;right:96px;top:50%;transform:translateY(-50%);'
+      // 挂在 body 上、用 fixed 跟着卡片走：
+      // 卡片内部可能有透明覆盖层，放在里面会点不到。
+      btn.style.cssText = 'position:fixed;'
         + 'width:36px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,.25);'
-        + 'background:rgba(255,255,255,.10);color:#e8ece8;font-size:18px;line-height:34px;text-align:center;padding:0;z-index:6';
+        + 'background:rgba(255,255,255,.10);color:#e8ece8;font-size:18px;line-height:34px;text-align:center;padding:0;'
+        + 'z-index:2147483000;pointer-events:auto';
       btn.addEventListener('click', (e) => {
         e.preventDefault(); e.stopPropagation();
         const p0 = findPath(name);
@@ -477,8 +480,24 @@ window.__DSHM_JS_V = 'rb-20261206-1';
         setTimeout(() => { try { btn.textContent = prev; } catch (x) {} }, 1200);
         saveUrl(new URL('/api/file?path=' + encodeURIComponent(p0), location.href).href, name);
       }, true);
-      card.appendChild(btn);
+      btn.__dshmCard = card;
+      document.body.appendChild(btn);
     };
+
+    // 让 fixed 按钮跟随卡片位置
+    setInterval(() => {
+      try {
+        document.querySelectorAll('button[data-dshm-cardbtn]').forEach((b) => {
+          const card = b.__dshmCard;
+          if (!card || !document.body.contains(card)) { b.remove(); return; }
+          const r = card.getBoundingClientRect();
+          if (r.width < 10 || r.bottom < 0 || r.top > window.innerHeight) { b.style.display = 'none'; return; }
+          b.style.display = '';
+          b.style.left = Math.max(8, r.right - 150) + 'px';
+          b.style.top = Math.round(r.top + r.height / 2 - 18) + 'px';
+        });
+      } catch (e) {}
+    }, 400);
 
     const scan = () => {
       const els = document.querySelectorAll('div,span,p,a,strong,b');

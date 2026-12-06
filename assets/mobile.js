@@ -752,6 +752,28 @@
       btn.id = 'dshm-viewer-dl';
       btn.type = 'button';
       btn.setAttribute('data-path', hit.path);
+
+      btn.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const p0 = btn.getAttribute('data-path') || '';
+        if (!p0) return;
+        const url = new URL('/api/file?path=' + encodeURIComponent(p0), location.href).href;
+        const prev = btn.textContent;
+        btn.textContent = '…';
+        setTimeout(() => { try { btn.textContent = prev; } catch (x) {} }, 1200);
+        try {
+          const h = window.webkit && window.webkit.messageHandlers;
+          if (h && h.dshmDownload) {
+            h.dshmDownload.postMessage({ url });
+          } else if (typeof window.__dshmSaveUrl === 'function') {
+            window.__dshmSaveUrl(url);
+          } else {
+            location.href = url;
+          }
+        } catch (err) {
+          try { location.href = url; } catch (x) {}
+        }
+      }, true);
       btn.textContent = '⤓';
       btn.title = '下载到手机';
       // 默认样式：像工具条上的小图标

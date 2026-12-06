@@ -759,27 +759,17 @@
         + 'border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#e8ece8;'
         + 'font-size:17px;line-height:32px;text-align:center;padding:0';
 
-      // 尝试插进顶部工具栏：以路径文字为锚，往右找同一行的容器
-      try {
-        const y = Math.max(10, hit.rect.top + hit.rect.height / 2);
-        const rightEl = document.elementFromPoint(window.innerWidth - 24, y);
-        let row = rightEl;
-        for (let i = 0; i < 4 && row; i++) {
-          const rr = row.getBoundingClientRect();
-          if (rr.height >= 28 && rr.height <= 96 && rr.width >= 240) break;
-          row = row.parentElement;
-        }
-        if (row && row.appendChild) {
-          row.appendChild(btn);
-          return;
-        }
-      } catch (e) {}
-
       // 兜底：贴在路径同一高度、右侧
       btn.style.position = 'fixed';
-      btn.style.right = '10px';
-      btn.style.top = Math.max(8, hit.rect.top) + 'px';
+      btn.style.right = '8px';
+      btn.style.top = Math.max(6, hit.rect.top) + 'px';
+      btn.style.width = '30px';
+      btn.style.height = '30px';
+      btn.style.lineHeight = '28px';
+      btn.style.fontSize = '16px';
       btn.style.zIndex = '2147483000';
+      btn.style.background = 'rgba(255,255,255,.10)';
+      btn.style.borderColor = 'rgba(255,255,255,.22)';
       document.body.appendChild(btn);
     };;
 

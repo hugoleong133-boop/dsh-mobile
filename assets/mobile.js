@@ -761,7 +761,7 @@
 
       // 兜底：贴在路径同一高度、右侧
       btn.style.position = 'fixed';
-      btn.style.right = '8px';
+      btn.style.left = Math.min(window.innerWidth - 44, hit.rect.right + 10) + 'px';
       btn.style.top = Math.max(6, hit.rect.top) + 'px';
       btn.style.width = '30px';
       btn.style.height = '30px';

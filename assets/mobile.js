@@ -1,4 +1,3 @@
-window.__DSHM_JS_V = 'clean-20261206';
 /*
  * dsh-mobile 注入脚本。
  * 不 hook DSH 的 store，不拦截 fetch——只补浏览器环境缺的那几块：
@@ -411,7 +410,6 @@ window.__DSHM_JS_V = 'clean-20261206';
     schedule();
   })();
 
-
   // ---------------------------------------------------------------- 文件卡片下载按钮（唯一实现）
   //
   // 只做一件事：在聊天里的「文件卡片」右侧（WPS 按钮左边）放一个 ⤓。
@@ -445,7 +443,7 @@ window.__DSHM_JS_V = 'clean-20261206';
         } catch (e3) {}
       }
     };
-    setInterval(sweep, 500);
+    setInterval(sweep, 5000); // 只做兜底，避免和旧脚本互相抢导致闪烁
     sweep();
 
     const FILE_RE = /^[^\n\r\/:*?"<>|]{1,120}\.(docx|doc|xlsx|xls|pptx|ppt|pdf|zip|rar|7z|tar\.gz|md|txt|csv|json|mp4|mov|mp3|wav)$/i;
@@ -792,7 +790,6 @@ window.__DSHM_JS_V = 'clean-20261206';
 
     return {
       type: 'caps',
-      jsBuild: (window.__DSHM_JS_V || 'unknown'),
       secureContext: window.isSecureContext === true,
       protocol: location.protocol,
       host: location.host,

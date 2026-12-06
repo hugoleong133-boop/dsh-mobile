@@ -114,7 +114,7 @@ public class MainActivity extends Activity {
             try {
                 JSONObject t = new JSONObject();
                 t.put("id", "dsh");
-                t.put("name", "DSH");
+                t.put("name", "天機系統");
                 t.put("channels", new JSONObject());
                 targets.add(t);
                 saveTargets();
@@ -149,7 +149,7 @@ public class MainActivity extends Activity {
         root.addView(top);
 
         TextView title = new TextView(this);
-        title.setText(target.optString("name", "DSH"));
+        title.setText(target.optString("name", "天機系統"));
         title.setTextSize(34);
         title.setTextColor(Color.WHITE);
         title.setTypeface(Typeface.DEFAULT_BOLD);

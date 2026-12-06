@@ -729,6 +729,12 @@
     };
 
     const findHeaderEl = () => {
+      // 只在「文件查看器」里显示：聊天页有输入框，查看器没有。
+      const composer = document.querySelector('textarea, div[contenteditable="true"]');
+      if (composer) {
+        const cr = composer.getBoundingClientRect();
+        if (cr.width > 60 && cr.height > 12) return null;
+      }
       const all = document.querySelectorAll('div,span,p,h1,h2,h3,a');
       for (const el of all) {
         if (!el.textContent || el.children.length > 2) continue;
@@ -748,15 +754,10 @@
       if (!hit) { if (existing) existing.remove(); return; }
       // 已有按钮时也要重新定位（SPA 路由切换、横竖屏变化都会换位置）
       const place = (el, rect) => {
-        let tr = rect;
-        try {
-          const range = document.createRange();
-          range.selectNodeContents(hit.el);
-          const b = range.getBoundingClientRect();
-          if (b && b.width > 0 && b.height > 0) tr = b;
-        } catch (e) {}
-        el.style.left = Math.min(window.innerWidth - 44, tr.right + 10) + 'px';
-        el.style.top = Math.max(6, tr.top + (tr.height - 30) / 2) + 'px';
+        // 固定在工具栏那一排：warning/刷新/WPS 图标左侧的空位
+        el.style.left = '';
+        el.style.right = '150px';
+        el.style.top = Math.max(6, rect.top + (rect.height - 30) / 2) + 'px';
       };
 
       if (existing) {
@@ -800,17 +801,8 @@
 
       // 兜底：贴在路径同一高度、右侧
       btn.style.position = 'fixed';
-      // 用 Range 量「路径文字本身」的包围盒，而不是整个容器，
-      // 否则容器常常是整行宽，按钮会被推到最右边。
-      let tr = hit.rect;
-      try {
-        const range = document.createRange();
-        range.selectNodeContents(hit.el);
-        const b = range.getBoundingClientRect();
-        if (b && b.width > 0 && b.height > 0) tr = b;
-      } catch (e) {}
-      btn.style.left = Math.min(window.innerWidth - 44, tr.right + 10) + 'px';
-      btn.style.top = Math.max(6, tr.top + (tr.height - 30) / 2) + 'px';
+      btn.style.right = '150px';
+      btn.style.top = Math.max(6, hit.rect.top + (hit.rect.height - 30) / 2) + 'px';
       btn.style.width = '30px';
       btn.style.height = '30px';
       btn.style.lineHeight = '28px';
@@ -827,7 +819,7 @@
     const schedule = () => { if (t) return; t = setTimeout(() => { t = null; try { ensureBtn(); } catch (e) {} }, 250); };
     window.addEventListener('resize', schedule, { passive: true });
     let n = 0;
-    const iv = setInterval(() => { schedule(); if (++n >= 30) clearInterval(iv); }, 1000);
+    const iv = setInterval(() => { schedule(); }, 1500);
     try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
     schedule();
   })();

@@ -454,7 +454,12 @@ window.__DSHM_JS_V = 'rb-20261206-1';
     };
 
     const runDownload = async (btn) => {
-      report({ type: 'cardbtntap', name: btn.getAttribute('data-name') || '', href: location.href, ts: Date.now() });
+      const _h = window.webkit && window.webkit.messageHandlers;
+      report({ type: 'cardbtntap', name: btn.getAttribute('data-name') || '',
+        nativeFlag: !!window.__DSHM_NATIVE_DL__, hasDl: !!(_h && _h.dshmDownload),
+        hasSave: !!(_h && _h.dshmSave),
+        path: btn.getAttribute('data-path') || pathFor(btn.getAttribute('data-name') || ''),
+        href: location.href, ts: Date.now() });
       const name = btn.getAttribute('data-name') || '';
       const p0 = btn.getAttribute('data-path') || pathFor(name);
       if (!p0) { alert('没找到「' + name + '」的完整路径'); return; }

@@ -410,6 +410,127 @@
     schedule();
   })();
 
+
+  // ---------------------------------------------------------------- 文件下载转存到手机
+  //
+  // 背景：DSH 生成的文件保存在运行它的电脑上。网页里的下载按钮最终是一个
+  //   GET /api/file?path=...&load=<token>
+  // 的请求。iOS 的 WKWebView 不会像 Safari 那样把这种响应存成文件，
+  // 所以点下载没反应。
+  //
+  // 做法：拦下所有指向 /api/file 的点击/新窗口，在页面里用 fetch 取回字节，
+  // 转 base64，通过已有的原生通道 dshmSave 交给 App，
+  // App 会弹出系统分享面板 —— 可以「存储到文件」「存照片」「发微信」等。
+  (() => {
+    const isFileUrl = (u) => typeof u === 'string' && /\/api\/file(\?|$)/.test(u);
+
+    const ab2b64 = (buf) => {
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      const CH = 0x8000;
+      for (let i = 0; i < bytes.length; i += CH) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+      }
+      return btoa(bin);
+    };
+
+    const nameFromHeaders = (cd) => {
+      if (!cd) return '';
+      // 优先 filename*=UTF-8''xxx
+      let m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+      if (m) { try { return decodeURIComponent(m[1].trim().replace(/^"|"$/g, '')) } catch (e) {} }
+      m = /filename="?([^";]+)"?/i.exec(cd);
+      return m ? m[1].trim() : '';
+    };
+
+    const nameFromUrl = (u) => {
+      try {
+        const url = new URL(u, location.href);
+        const p = url.searchParams.get('path') || url.searchParams.get('name') || '';
+        const base = p.split(/[\\/]/).pop();
+        if (base) return decodeURIComponent(base);
+      } catch (e) {}
+      return '';
+    };
+
+    const send = (name, b64) => {
+      try {
+        window.webkit.messageHandlers.dshmSave.postMessage({ name: name || 'download.bin', data: b64 });
+        return true;
+      } catch (e) { return false; }
+    };
+
+    const toast = (msg) => {
+      try {
+        let el = document.getElementById('dshm-dl-toast');
+        if (!el) {
+          el = document.createElement('div');
+          el.id = 'dshm-dl-toast';
+          el.style.cssText = 'position:fixed;left:50%;bottom:88px;transform:translateX(-50%);z-index:2147483000;' +
+            'background:rgba(0,0,0,.82);color:#fff;font-size:13px;padding:8px 14px;border-radius:10px;' +
+            'pointer-events:none;transition:opacity .25s;max-width:80vw;text-align:center';
+          document.body.appendChild(el);
+        }
+        el.textContent = msg;
+        el.style.opacity = '1';
+        clearTimeout(el._t);
+        el._t = setTimeout(() => { el.style.opacity = '0'; }, 2200);
+      } catch (e) {}
+    };
+
+    let busy = false;
+    const saveFromUrl = async (url, suggested) => {
+      if (busy) return;
+      busy = true;
+      toast('正在取回文件…');
+      try {
+        const res = await fetch(url, { credentials: 'include' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const blob = await res.blob();
+        const buf = await blob.arrayBuffer();
+        const b64 = ab2b64(buf);
+        const name = suggested || nameFromHeaders(res.headers.get('content-disposition')) || nameFromUrl(url) || 'download.bin';
+        if (!send(name, b64)) throw new Error('no bridge');
+        toast('已取回：' + name);
+      } catch (e) {
+        toast('取回失败：' + (e && e.message ? e.message : e));
+      } finally {
+        busy = false;
+      }
+    };
+
+    // 1) 点击拦截：<a href="/api/file?...">
+    document.addEventListener('click', (ev) => {
+      try {
+        const path = ev.composedPath ? ev.composedPath() : [];
+        let anchor = null;
+        for (const n of path) {
+          if (n && n.tagName === 'A' && n.href) { anchor = n; break; }
+        }
+        if (!anchor) {
+          const t = ev.target;
+          anchor = t && t.closest ? t.closest('a[href]') : null;
+        }
+        if (!anchor) return;
+        const href = anchor.getAttribute('href') || anchor.href || '';
+        if (!isFileUrl(anchor.href || href)) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        saveFromUrl(anchor.href || href, anchor.getAttribute('download') || '');
+      } catch (e) {}
+    }, true);
+
+    // 2) window.open 拦截
+    const _open = window.open;
+    window.open = function (url) {
+      try {
+        if (isFileUrl(String(url))) { saveFromUrl(String(url)); return null; }
+      } catch (e) {}
+      return _open.apply(this, arguments);
+    };
+  })();
+
+
   // ---------------------------------------------------------------- 录音结束通知
   //
   // 原生侧只有在网页真正请求麦克风时才把音频会话切到 playAndRecord，

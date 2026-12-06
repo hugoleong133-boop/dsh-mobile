@@ -411,523 +411,96 @@
   })();
 
 
-  // ---------------------------------------------------------------- 文件下载转存到手机
+  // ---------------------------------------------------------------- 文件卡片下载按钮（唯一实现）
   //
-  // 背景：DSH 生成的文件保存在运行它的电脑上。网页里的下载按钮最终是一个
-  //   GET /api/file?path=...&load=<token>
-  // 的请求。iOS 的 WKWebView 不会像 Safari 那样把这种响应存成文件，
-  // 所以点下载没反应。
+  // 只做一件事：在聊天里的「文件卡片」右侧（WPS 按钮左边）放一个 ⤓。
+  // 点它 → 从当前对话文字里找到该文件的完整路径 → 请求 /api/file?path=... →
+  // 交给 App 原生下载（没有原生通道时用 base64 兜底）→ 系统分享面板保存到「文件」。
   //
-  // 做法：拦下所有指向 /api/file 的点击/新窗口，在页面里用 fetch 取回字节，
-  // 转 base64，通过已有的原生通道 dshmSave 交给 App，
-  // App 会弹出系统分享面板 —— 可以「存储到文件」「存照片」「发微信」等。
+  // 之前试过的其它入口（链接按钮 / 查看器工具栏 / 悬浮按钮 / 图片角标）已全部删除。
   (() => {
-    const isFileUrl = (u) => typeof u === 'string' && /\/api\/file(\?|$)/.test(u);
+    const FILE_RE = /^[^\n\r\/:*?"<>|]{1,120}\.(docx|doc|xlsx|xls|pptx|ppt|pdf|zip|rar|7z|tar\.gz|md|txt|csv|json|mp4|mov|mp3|wav)$/i;
 
-    const ab2b64 = (buf) => {
+    const b64 = (buf) => {
       const bytes = new Uint8Array(buf);
       let bin = '';
       const CH = 0x8000;
-      for (let i = 0; i < bytes.length; i += CH) {
-        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
-      }
+      for (let i = 0; i < bytes.length; i += CH) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
       return btoa(bin);
     };
 
-    const nameFromHeaders = (cd) => {
-      if (!cd) return '';
-      // 优先 filename*=UTF-8''xxx
-      let m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
-      if (m) { try { return decodeURIComponent(m[1].trim().replace(/^"|"$/g, '')) } catch (e) {} }
-      m = /filename="?([^";]+)"?/i.exec(cd);
-      return m ? m[1].trim() : '';
-    };
-
-    const nameFromUrl = (u) => {
+    const saveUrl = async (url, name) => {
       try {
-        const url = new URL(u, location.href);
-        const p = url.searchParams.get('path') || url.searchParams.get('name') || '';
-        const base = p.split(/[\\/]/).pop();
-        if (base) return decodeURIComponent(base);
-      } catch (e) {}
-      return '';
-    };
-
-    const send = (name, b64) => {
-      try {
-        window.webkit.messageHandlers.dshmSave.postMessage({ name: name || 'download.bin', data: b64 });
-        return true;
-      } catch (e) { return false; }
-    };
-
-    const toast = (msg) => {
-      try {
-        let el = document.getElementById('dshm-dl-toast');
-        if (!el) {
-          el = document.createElement('div');
-          el.id = 'dshm-dl-toast';
-          el.style.cssText = 'position:fixed;left:50%;bottom:88px;transform:translateX(-50%);z-index:2147483000;' +
-            'background:rgba(0,0,0,.82);color:#fff;font-size:13px;padding:8px 14px;border-radius:10px;' +
-            'pointer-events:none;transition:opacity .25s;max-width:80vw;text-align:center';
-          document.body.appendChild(el);
-        }
-        el.textContent = msg;
-        el.style.opacity = '1';
-        clearTimeout(el._t);
-        el._t = setTimeout(() => { el.style.opacity = '0'; }, 2200);
-      } catch (e) {}
-    };
-
-    let busy = false;
-    const saveFromUrl = async (url, suggested) => {
-      if (busy) return;
-      busy = true;
-      toast('正在取回文件…');
-      try {
+        const h = window.webkit && window.webkit.messageHandlers;
+        if (h && h.dshmDownload) { h.dshmDownload.postMessage({ url }); return; }
         const res = await fetch(url, { credentials: 'include' });
         if (!res.ok) throw new Error('HTTP ' + res.status);
-        const blob = await res.blob();
-        const buf = await blob.arrayBuffer();
-        const b64 = ab2b64(buf);
-        const name = suggested || nameFromHeaders(res.headers.get('content-disposition')) || nameFromUrl(url) || 'download.bin';
-        if (!send(name, b64)) throw new Error('no bridge');
-        toast('已取回：' + name);
-      } catch (e) {
-        toast('取回失败：' + (e && e.message ? e.message : e));
-      } finally {
-        busy = false;
-      }
+        const buf = await res.arrayBuffer();
+        const cd = res.headers.get('content-disposition') || '';
+        let fn = name || 'download.bin';
+        const m1 = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+        const m2 = /filename="?([^";]+)"?/i.exec(cd);
+        if (m1) { try { fn = decodeURIComponent(m1[1]); } catch (e) {} }
+        else if (m2) fn = m2[1];
+        if (h && h.dshmSave) h.dshmSave.postMessage({ name: fn, data: b64(buf) });
+        else location.href = url;
+      } catch (e) { try { location.href = url; } catch (x) {} }
     };
 
-    // 1) 点击拦截：<a href="/api/file?...">
-    document.addEventListener('click', (ev) => {
-      // 新版 App 用原生 WKDownload 直接落盘（支持大文件），这里让开。
-      if (window.__DSHM_NATIVE_DL__) return;
-      return; // 已交给原生下载/DSH 自带按钮，JS 不再抢
+    const findPath = (name) => {
       try {
-        const path = ev.composedPath ? ev.composedPath() : [];
-        let anchor = null;
-        for (const n of path) {
-          if (n && n.tagName === 'A' && n.href) { anchor = n; break; }
-        }
-        if (!anchor) {
-          const t = ev.target;
-          anchor = t && t.closest ? t.closest('a[href]') : null;
-        }
-        if (!anchor) return;
-        const href = anchor.getAttribute('href') || anchor.href || '';
-        if (!isFileUrl(anchor.href || href)) return;
-        ev.preventDefault();
-        ev.stopPropagation();
-        saveFromUrl(anchor.href || href, anchor.getAttribute('download') || '');
-      } catch (e) {}
-    }, true);
-
-    // 2) window.open 拦截
-    const _open = window.open;
-    window.open = function (url) {
-      if (window.__DSHM_NATIVE_DL__) return _open.apply(this, arguments);
-      return _open.apply(this, arguments); // 不再拦截 window.open
-      try {
-        if (isFileUrl(String(url))) { saveFromUrl(String(url)); return null; }
-      } catch (e) {}
-      return _open.apply(this, arguments);
+        const text = document.body ? document.body.innerText : '';
+        const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const re = new RegExp('([A-Za-z]:\\\\[^\\n\\r]*?' + esc + ')', 'i');
+        const m = re.exec(text || '');
+        return m ? m[1].trim() : '';
+      } catch (e) { return ''; }
     };
 
-    // 暴露给后面的「每张图片/每个文件链接加保存按钮」用
-    try { window.__dshmSaveUrl = saveFromUrl; window.__dshmSaveFile = (u, n) => saveFromUrl(u, n || ''); } catch (e) {}
-  })();
-
-
-
-  // ---------------------------------------------------------------- 给图片 / 文件链接加「保存」按钮
-  //
-  // DSH 的对话界面本身没有下载按钮：文件要么是内嵌图片，要么是 /api/file 链接。
-  // 这里自动给每个这样的图片加一个 ⤓ 角标、给每个链接加一个「保存」小按钮，
-  // 点了就通过原生通道把文件存到手机（分享面板）。
-  (() => {
-    const mark = 'data-dshm-dlbtn';
-
-    const save = (url, name) => {
-      try {
-        if (typeof window.__dshmSaveUrl === 'function') { window.__dshmSaveUrl(url, name || ''); }
-      } catch (e) {}
-    };
-
-    const isFileUrl = (u) => typeof u === 'string' && /\/api\/file(\?|$)/.test(u);
-
-    const addImgBtn = (img) => {
-      if (!img || img.getAttribute(mark)) return;
-      const src = img.currentSrc || img.src || '';
-      // 图片在 DSH 里多是 blob: 地址（预览时 createObjectURL 出来），
-      // 也可能是 data: 内联。两种都要能保存，不能只认 /api/file。
-      const isBlob = /^blob:/i.test(src);
-      const isData = /^data:image\//i.test(src);
-      if (!(isFileUrl(src) || isBlob || isData)) return;
-      // 只给「真正的照片/大图」加角标：
-      // 文件卡片的 WPS/Word 类型图标、菜单里的小图标都只有几十像素，
-      // 之前在这些图标上也加了 ⤓，结果点下载下到的是图标本身。
-      const nw = img.naturalWidth || 0;
-      const nh = img.naturalHeight || 0;
-      const cw = img.clientWidth || 0;
-      if (nw < 200 || nh < 200 || cw < 120) return;
-      img.setAttribute(mark, '1');
-      let imgName = 'image.png';
-      const m = /^data:image\/([a-z0-9.+-]+)/i.exec(src);
-      if (m) {
-        const ext = m[1].toLowerCase().replace('jpeg', 'jpg').replace('svg+xml', 'svg');
-        imgName = 'image.' + ext;
-      }
-      const par = img.parentElement;
-      if (!par) return;
-      try {
-        const cs = getComputedStyle(par);
-        if (cs.position === 'static') par.style.position = 'relative';
-      } catch (e) {}
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.textContent = '⤓';
-      btn.title = '保存到手机';
-      btn.style.cssText = 'position:absolute;top:6px;left:6px;z-index:2147482000;width:26px;height:26px;'
-        + 'border-radius:50%;border:none;background:rgba(0,0,0,.62);color:#fff;font-size:17px;line-height:30px;'
-        + 'text-align:center;padding:0;box-shadow:0 1px 4px rgba(0,0,0,.4)';
-      // 先拦住 pointerdown / touchstart：DSH 的图片预览是在这些阶段触发的，
-      // 只拦 click 的话，点了角标仍会弹出大图。
-      btn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); }, true);
-      btn.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); }, { capture: true, passive: false });
-      btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); save(src, imgName); }, true);
-      par.appendChild(btn);
-    };
-
-    const addLinkBtn = (a2) => {
-      if (!a2 || a2.getAttribute(mark)) return;
-      const href = a2.href || a2.getAttribute('href') || '';
-      if (!isFileUrl(href)) return;
-      a2.setAttribute(mark, '1');
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.textContent = '⤓ 保存';
-      btn.title = '保存到手机';
-      btn.setAttribute('data-dshm-linkbtn', '1');
-      btn.style.cssText = 'margin-left:6px;padding:2px 8px;border-radius:6px;border:1px solid #4a4a4a;'
-        + 'background:rgba(255,255,255,.08);color:#ddd;font-size:12px;vertical-align:middle';
-      btn.addEventListener('click', (e) => {
-        e.preventDefault(); e.stopPropagation();
-        save(href, a2.getAttribute('download') || '');
-      }, true);
-      try { a2.insertAdjacentElement('afterend', btn); } catch (e) { a2.parentElement && a2.parentElement.appendChild(btn); }
-    };
-
-    // 只给「href 里带 path= 且以真实文件扩展名结尾」的链接加按钮。
-    // 这样文件卡片的链接会命中，菜单项/图标/图片链接不会。
-    const addFileLinkBtn = (a2) => {
-      if (!a2 || a2.getAttribute('data-dshm-filebtn')) return;
-      let p0 = '';
-      try { p0 = new URL(a2.href, location.href).searchParams.get('path') || ''; } catch (e) { return; }
-      if (!/\.[A-Za-z0-9]{2,6}$/.test(p0)) return;
-      // 排除纯图片链接（图片有自己的角标逻辑）
-      if (/\.(png|jpe?g|gif|webp|bmp|heic)$/i.test(p0)) return;
-      a2.setAttribute('data-dshm-filebtn', '1');
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.textContent = '⤓';
-      btn.title = '下载到手机';
-      btn.style.cssText = 'margin-left:8px;width:30px;height:30px;border-radius:50%;border:none;'
-        + 'background:rgba(0,0,0,.62);color:#fff;font-size:17px;line-height:30px;text-align:center;padding:0;vertical-align:middle';
-      btn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); }, true);
-      btn.addEventListener('click', (e) => {
-        e.preventDefault(); e.stopPropagation();
-        const url = a2.href;
-        try {
-          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.dshmDownload) {
-            window.webkit.messageHandlers.dshmDownload.postMessage({ url });
-          } else if (typeof window.__dshmSaveUrl === 'function') {
-            window.__dshmSaveUrl(url);
-          }
-        } catch (err) {}
-      }, true);
-      try { a2.insertAdjacentElement('afterend', btn); } catch (e) {}
-    };
-
-    const enhance = () => {
-      // 只给图片加保存角标；文件链接交给 DSH 自带的「下载」按钮。
-      // 之前给所有 a[href] 都加按钮，导致满屏 ⤓，已去掉。
-      document.querySelectorAll('button[data-dshm-linkbtn]').forEach((b) => b.remove());
-      document.querySelectorAll('img').forEach(addImgBtn);
-      // 清理历史遗留的「链接按钮」，避免和卡片按钮重复
-      document.querySelectorAll('button[data-dshm-filebtn]').forEach((b) => b.remove());
-    };
-
-    let tmr = null;
-    const schedule = () => { if (tmr) return; tmr = setTimeout(() => { tmr = null; try { enhance(); } catch (e) {} }, 300); };
-    window.addEventListener('resize', schedule, { passive: true });
-    let n = 0;
-    const iv = setInterval(() => { schedule(); if (++n >= 20) clearInterval(iv); }, 1000);
-    try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
-    schedule();
-  })();
-
-
-  // ---------------------------------------------------------------- 「文件」入口按钮
-  //
-  // 手机上没有「下载电脑文件」的入口。这里在右上角放一个很小、半透明的 📁 按钮，
-  // 点一下打开代理自带的文件浏览页（/__m/files），可以逐层进目录、点文件下载。
-  // 只由代理注入，电脑端完全不受影响。
-  (() => {
-    // 这个悬浮入口已停用：DSH 自己的文件卡片就带下载按钮，
-    // 悬浮 📁 反而挡视线、还容易和 DSH 图标重叠。需要文件浏览时用 /__m/files。
-    const old = document.getElementById('dshm-files-btn');
-    if (old) old.remove();
-    return;
-    const btn = document.createElement('button');
-    btn.id = 'dshm-files-btn';
-    btn.type = 'button';
-    btn.textContent = '📁';
-    btn.title = '电脑文件（下载到手机）';
-    btn.style.cssText = 'position:fixed;right:8px;top:92px;z-index:2147481900;width:38px;height:38px;'
-      + 'border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(20,22,28,.72);'
-      + 'color:#e8ece8;font-size:18px;line-height:38px;text-align:center;padding:0;'
-      + 'backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-shadow:0 2px 8px rgba(0,0,0,.35)';
-    btn.addEventListener('click', async (e) => {
-      e.preventDefault(); e.stopPropagation();
-      try {
-        const r = await fetch('/__m/files', { credentials: 'include' });
-        const ct = (r.headers.get('content-type') || '').toLowerCase();
-        if (r.ok && ct.indexOf('text/html') >= 0) {
-          location.href = '/__m/files';
-        } else {
-          alert('电脑端代理还没加载新版本。\n请双击桌面「安装后台守护(双击)」，UAC 点「是」重启一次，然后再点 📁。');
-        }
-      } catch (err) {
-        alert('打不开文件页：' + (err && err.message ? err.message : err));
-      }
-    }, true);
-    document.body.appendChild(btn);
-  })();
-
-
-  // ---------------------------------------------------------------- 文件查看器里的「下载到手机」
-  //
-  // DSH 打开文件后会显示一个查看器，顶部会显示完整路径（例如
-  // D:\Ai\DSH\逆向模式\123.docx）。卡片本身没有下载键，
-  // 这里在查看器里放一个「⤓ 下载到手机」按钮，按顶部那个路径把文件传回手机。
-  (() => {
-    const PATH_RE = /[A-Za-z]:\\[^\s<>"']{1,240}?\.[A-Za-z0-9]{2,6}/;
-
-    const findHeaderPath = () => {
-      const all = document.querySelectorAll('div,span,p,h1,h2,h3,a');
-      for (const el of all) {
-        if (!el.textContent || el.children.length > 2) continue;
-        const t = el.textContent.trim();
-        if (t.length > 260) continue;
-        const m = PATH_RE.exec(t);
-        if (!m) continue;
-        const r = el.getBoundingClientRect();
-        // 只认屏幕顶部（查看器标题栏）里出现的路径，聊天正文里的路径不算
-        if (r.top >= 0 && r.top < 170 && r.height > 0 && r.height < 90) return m[0];
-      }
-      return '';
-    };
-
-    const findHeaderEl = () => {
-      // 只在「文件查看器」里显示：聊天页的输入框是可见的；
-      // 查看器里聊天只是被隐藏，元素还在 DOM 里 —— 必须判断"是否真的可见"。
-      const composer = document.querySelector('textarea, div[contenteditable="true"]');
-      if (composer) {
-        const cr = composer.getBoundingClientRect();
-        const visible = composer.offsetParent !== null
-          && cr.width > 60 && cr.height > 12
-          && cr.bottom > 0 && cr.top < window.innerHeight;
-        if (visible) return null;
-      }
-      const all = document.querySelectorAll('div,span,p,h1,h2,h3,a');
-      for (const el of all) {
-        if (!el.textContent || el.children.length > 2) continue;
-        const t = el.textContent.trim();
-        if (t.length > 260) continue;
-        const m = PATH_RE.exec(t);
-        if (!m) continue;
-        const r = el.getBoundingClientRect();
-        if (r.top >= 0 && r.top < 170 && r.height > 0 && r.height < 90) return { el, path: m[0], rect: r };
-      }
-      return null;
-    };
-
-    const ensureBtn = () => {
-      // 查看器里的按钮已停用：改为只保留文件卡片上的那一个，避免重复
-      const oldV = document.getElementById('dshm-viewer-dl');
-      if (oldV) oldV.remove();
-      return;
-      const existing = document.getElementById('dshm-viewer-dl');
-      const hit = findHeaderEl();
-      if (!hit) { if (existing) existing.remove(); return; }
-      // 已有按钮时也要重新定位（SPA 路由切换、横竖屏变化都会换位置）
-      const place = (el, rect) => {
-        // 找这一行里最靠左的那个工具栏图标（⚠），把下载按钮放到它左边
-        let leftMost = 0;
-        try {
-          const cands = document.querySelectorAll('svg, button, [role="button"], [role="switch"]');
-          const xs = [];
-          for (const c of cands) {
-            if (c === el) continue;
-            const r0 = c.getBoundingClientRect();
-            if (r0.width < 8 || r0.height < 8) continue;
-            if (r0.top < rect.top - 14 || r0.top > rect.bottom + 20) continue;
-            if (r0.left < window.innerWidth * 0.45) continue;   // 只看右半边的图标
-            xs.push(r0.left);
-          }
-          if (xs.length) leftMost = Math.min.apply(null, xs);
-        } catch (e) {}
-        el.style.right = '';
-        if (leftMost > 0) {
-          el.style.left = Math.max(8, leftMost - 80) + 'px';
-        } else {
-          el.style.left = '';
-          el.style.right = '210px';
-        }
-        el.style.top = Math.max(6, rect.top + (rect.height - 30) / 2) + 'px';
-      };
-
-      if (existing) {
-        existing.setAttribute('data-path', hit.path);
-        try { place(existing, hit.rect); } catch (e) {}
-        return;
-      }
-
-      const btn = document.createElement('button');
-      btn.id = 'dshm-viewer-dl';
-      btn.type = 'button';
-      btn.setAttribute('data-path', hit.path);
-
-      btn.addEventListener('click', (e) => {
-        e.preventDefault(); e.stopPropagation();
-        const p0 = btn.getAttribute('data-path') || '';
-        if (!p0) return;
-        const url = new URL('/api/file?path=' + encodeURIComponent(p0), location.href).href;
-        const prev = btn.textContent;
-        btn.textContent = '…';
-        setTimeout(() => { try { btn.textContent = prev; } catch (x) {} }, 1200);
-        try {
-          const h = window.webkit && window.webkit.messageHandlers;
-          if (h && h.dshmDownload) {
-            h.dshmDownload.postMessage({ url });
-          } else if (typeof window.__dshmSaveUrl === 'function') {
-            window.__dshmSaveUrl(url);
-          } else {
-            location.href = url;
-          }
-        } catch (err) {
-          try { location.href = url; } catch (x) {}
-        }
-      }, true);
-      btn.textContent = '⤓';
-      btn.title = '下载到手机';
-      // 默认样式：像工具条上的小图标
-      btn.style.cssText = 'flex:0 0 auto;width:34px;height:34px;margin-left:6px;border-radius:8px;'
-        + 'border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#e8ece8;'
-        + 'font-size:17px;line-height:32px;text-align:center;padding:0';
-
-      // 兜底：贴在路径同一高度、右侧
-      btn.style.position = 'fixed';
-      place(btn, hit.rect);
-      btn.style.width = '30px';
-      btn.style.height = '30px';
-      btn.style.lineHeight = '28px';
-      btn.style.fontSize = '16px';
-      btn.style.zIndex = '2147483600';
-      btn.style.pointerEvents = 'auto';
-      btn.style.touchAction = 'manipulation';
-      btn.style.background = 'rgba(255,255,255,.10)';
-      btn.style.borderColor = 'rgba(255,255,255,.22)';
-      document.body.appendChild(btn);
-    };;
-
-    let t = null;
-    const schedule = () => { if (t) return; t = setTimeout(() => { t = null; try { ensureBtn(); } catch (e) {} }, 250); };
-    window.addEventListener('resize', schedule, { passive: true });
-    let n = 0;
-    const iv = setInterval(() => { schedule(); }, 1500);
-    try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
-    schedule();
-  })();
-
-
-  // ---------------------------------------------------------------- 文件卡片下载按钮
-  //
-  // DSH 的文件卡片（图四那种：图标 + 123.docx + "Word 文档，正文内容为 123" + 右侧 WPS 按钮）
-  // 本身没有下载键。这里在卡片右侧加一个 ⤓，点它把文件传回手机。
-  // 做法：找"纯文件名"叶子节点 -> 向上找宽卡片容器 -> 从页面文字里找同名完整路径 -> /api/file。
-  (() => {
-    const FILE_RE = /^[^\n\r\/:*?"<>|]{1,120}\.(docx|doc|xlsx|xls|pptx|ppt|pdf|zip|rar|7z|tar\.gz|md|txt|csv|json|mp4|mov|mp3|wav|png|jpg|jpeg)$/i;
-
-    const findPathFor = (name) => {
-      const text = document.body ? document.body.innerText : '';
-      const re = new RegExp('([A-Za-z]:\\\\[^\\n\\r]*?' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'i');
-      const m = re.exec(text || '');
-      return m ? m[1].trim() : '';
-    };
-
-    const addCardBtn = (card, name, pathText) => {
-      if (!card) return;
+    const addBtn = (card, name) => {
       if (card.querySelector('button[data-dshm-cardbtn]')) return;
-      card.setAttribute('data-dshm-card', '1');
-      card.setAttribute('data-dshm-card', '1');
       try { const cs = getComputedStyle(card); if (cs.position === 'static') card.style.position = 'relative'; } catch (e) {}
-
       const btn = document.createElement('button');
       btn.type = 'button';
+      btn.setAttribute('data-dshm-cardbtn', '1');
       btn.textContent = '⤓';
       btn.title = '下载到手机';
       btn.style.cssText = 'position:absolute;right:96px;top:50%;transform:translateY(-50%);'
-        + 'width:34px;height:34px;border-radius:9px;border:1px solid rgba(255,255,255,.22);'
-        + 'background:rgba(255,255,255,.10);color:#e8ece8;font-size:17px;line-height:32px;text-align:center;padding:0;z-index:5';
+        + 'width:36px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,.25);'
+        + 'background:rgba(255,255,255,.10);color:#e8ece8;font-size:18px;line-height:34px;text-align:center;padding:0;z-index:6';
       btn.addEventListener('click', (e) => {
         e.preventDefault(); e.stopPropagation();
-        const p0 = btn.getAttribute('data-path') || pathText || findPathFor(name);
-        if (!p0) { alert('没找到这个文件的完整路径'); return; }
-        const url = new URL('/api/file?path=' + encodeURIComponent(p0), location.href).href;
+        const p0 = findPath(name);
+        if (!p0) { alert('没找到「' + name + '」的完整路径'); return; }
         const prev = btn.textContent;
         btn.textContent = '…';
         setTimeout(() => { try { btn.textContent = prev; } catch (x) {} }, 1200);
-        try {
-          const h = window.webkit && window.webkit.messageHandlers;
-          if (h && h.dshmDownload) h.dshmDownload.postMessage({ url });
-          else if (typeof window.__dshmSaveUrl === 'function') window.__dshmSaveUrl(url);
-          else location.href = url;
-        } catch (err) { try { location.href = url; } catch (x) {} }
+        saveUrl(new URL('/api/file?path=' + encodeURIComponent(p0), location.href).href, name);
       }, true);
-      btn.setAttribute('data-path', pathText || '');
-      btn.setAttribute('data-dshm-cardbtn', '1');
       card.appendChild(btn);
     };
 
     const scan = () => {
-      const leaves = document.querySelectorAll('div,span,p,a,strong,b');
-      for (const el of leaves) {
+      const els = document.querySelectorAll('div,span,p,a,strong,b');
+      for (const el of els) {
         if (el.children.length !== 0) continue;
         const name = (el.textContent || '').trim();
         if (!FILE_RE.test(name)) continue;
         const r = el.getBoundingClientRect();
         if (r.width < 40 || r.height < 10) continue;
-        // 向上找卡片：宽度超过屏幕 60%，高度 50~170
         let card = el.parentElement;
         for (let i = 0; i < 6 && card && card !== document.body; i++) {
           const cr = card.getBoundingClientRect();
-          if (cr.width > window.innerWidth * 0.6 && cr.height >= 36 && cr.height <= 190) {
-            addCardBtn(card, name, findPathFor(name));
-            break;
-          }
+          if (cr.width > window.innerWidth * 0.6 && cr.height >= 36 && cr.height <= 190) { addBtn(card, name); break; }
           card = card.parentElement;
         }
       }
     };
 
-    let t = null;
-    const schedule = () => { if (t) return; t = setTimeout(() => { t = null; try { scan(); } catch (e) {} }, 400); };
+    let tmr = null;
+    const schedule = () => { if (tmr) return; tmr = setTimeout(() => { tmr = null; try { scan(); } catch (e) {} }, 400); };
     window.addEventListener('resize', schedule, { passive: true });
     setInterval(schedule, 2000);
-    // 强制清理：查看器工具栏那个旧按钮不再需要
-    setInterval(() => { const e = document.getElementById('dshm-viewer-dl'); if (e) e.remove(); }, 500);
     try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
     schedule();
   })();

@@ -581,9 +581,13 @@
       btn.type = 'button';
       btn.textContent = '⤓';
       btn.title = '保存到手机';
-      btn.style.cssText = 'position:absolute;top:6px;left:6px;z-index:2147482000;width:30px;height:30px;'
+      btn.style.cssText = 'position:absolute;top:6px;left:6px;z-index:2147482000;width:26px;height:26px;'
         + 'border-radius:50%;border:none;background:rgba(0,0,0,.62);color:#fff;font-size:17px;line-height:30px;'
         + 'text-align:center;padding:0;box-shadow:0 1px 4px rgba(0,0,0,.4)';
+      // 先拦住 pointerdown / touchstart：DSH 的图片预览是在这些阶段触发的，
+      // 只拦 click 的话，点了角标仍会弹出大图。
+      btn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); }, true);
+      btn.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); }, { capture: true, passive: false });
       btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); save(src, imgName); }, true);
       par.appendChild(btn);
     };
@@ -597,6 +601,7 @@
       btn.type = 'button';
       btn.textContent = '⤓ 保存';
       btn.title = '保存到手机';
+      btn.setAttribute('data-dshm-linkbtn', '1');
       btn.style.cssText = 'margin-left:6px;padding:2px 8px;border-radius:6px;border:1px solid #4a4a4a;'
         + 'background:rgba(255,255,255,.08);color:#ddd;font-size:12px;vertical-align:middle';
       btn.addEventListener('click', (e) => {
@@ -607,8 +612,10 @@
     };
 
     const enhance = () => {
+      // 只给图片加保存角标；文件链接交给 DSH 自带的「下载」按钮。
+      // 之前给所有 a[href] 都加按钮，导致满屏 ⤓，已去掉。
+      document.querySelectorAll('button[data-dshm-linkbtn]').forEach((b) => b.remove());
       document.querySelectorAll('img').forEach(addImgBtn);
-      document.querySelectorAll('a[href]').forEach(addLinkBtn);
     };
 
     let tmr = null;

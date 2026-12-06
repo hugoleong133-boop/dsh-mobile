@@ -1137,6 +1137,15 @@ const server = ARGS.tlsCert
 // 没有这个处理器时，Node 会抛出未处理的 'error' 事件，server 停止监听 ——
 // 进程还在，但端口没了，手机端表现为「连不上」。
 // 这里接住错误并在稍后重新绑定，让代理自己扛过去，不必依赖外部看门狗。
+// 大文件上传/下载：放开 Node 默认的超时限制。
+// Node 18+ 的 server.requestTimeout 默认 300 秒；用 Funnel 走公网上传 1GB
+// 很容易超过 5 分钟，会被直接 408 掐断。这里关掉请求总时长限制，
+// 只保留一个宽松的头部超时，避免慢速连接无限挂起。
+server.requestTimeout = 0;
+server.timeout = 0;
+server.keepAliveTimeout = 65000;
+try { server.headersTimeout = 120000; } catch {}
+
 server.on('error', (err) => {
   const code = (err && err.code) || '';
   console.error([server]  );

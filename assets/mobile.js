@@ -729,11 +729,15 @@
     };
 
     const findHeaderEl = () => {
-      // 只在「文件查看器」里显示：聊天页有输入框，查看器没有。
+      // 只在「文件查看器」里显示：聊天页的输入框是可见的；
+      // 查看器里聊天只是被隐藏，元素还在 DOM 里 —— 必须判断"是否真的可见"。
       const composer = document.querySelector('textarea, div[contenteditable="true"]');
       if (composer) {
         const cr = composer.getBoundingClientRect();
-        if (cr.width > 60 && cr.height > 12) return null;
+        const visible = composer.offsetParent !== null
+          && cr.width > 60 && cr.height > 12
+          && cr.bottom > 0 && cr.top < window.innerHeight;
+        if (visible) return null;
       }
       const all = document.querySelectorAll('div,span,p,h1,h2,h3,a');
       for (const el of all) {

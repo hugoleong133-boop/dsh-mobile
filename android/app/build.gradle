@@ -2,19 +2,27 @@ plugins { id 'com.android.application' }
 
 android {
     namespace 'local.dshm.mobile'
-    compileSdk 34
+    compileSdk 33
 
     defaultConfig {
         applicationId "local.dshm.mobile"
-        minSdk 29
-        targetSdk 34
+        minSdk 24
+        targetSdk 33
         versionCode 1
         versionName "1.0"
     }
 
+    signingConfigs {
+        debug {
+            // 华为/HarmonyOS 对 v1+v2 兼容性最好
+            v1SigningEnabled true
+            v2SigningEnabled true
+        }
+    }
+
     buildTypes {
         debug {
-            // 直接用 debug 签名，华为上可侧载安装
+            signingConfig signingConfigs.debug
             minifyEnabled false
         }
     }

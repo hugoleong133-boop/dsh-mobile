@@ -425,7 +425,7 @@ window.__DSHM_JS_V = 'rb-20261206-2';
   //   3) 下载通道：原生 dshmDownload → 否则 fetch+base64 → dshmSave；失败只 alert，不导航
   //   4) 卡片判定：必须含图标(svg/img)、高 56~190、含「文档/文件…」、不含盘符路径；每卡最多一个
   (() => {
-    const FILE_RE = /^[^\n\r\/:*?"<>|]{1,120}\.(docx|doc|xlsx|xls|pptx|ppt|pdf|zip|rar|7z|tar\.gz|md|txt|csv|json|mp4|mov|mp3|wav)$/i;
+    const FILE_RE = /^[^\n\r\/:*?"<>|]{1,120}\.[A-Za-z0-9]{1,12}$/;
     const BTN = 'button[data-dshm-carddl]';
 
     const b64 = (buf) => {
@@ -790,7 +790,6 @@ window.__DSHM_JS_V = 'rb-20261206-2';
           if (cr.width > window.innerWidth * 0.6 && cr.height >= 56 && cr.height <= 190) {
             const ct = card.textContent || '';
             if (/[A-Za-z]:[\\/]/.test(ct)) break;                       // 查看器标题栏
-            if (!/(文档|文件|表格|演示文稿|压缩包|来自电脑|Word|PDF|Excel|PPT|TXT|文本|代码|脚本|JSON|CSV|Markdown|日志|图片|音频|视频|ZIP|压缩|RAR|HTML)/i.test(ct)) break;
             if (!card.querySelector('svg,img')) break;                   // 必须有图标，排除纯文字行
             if (card.querySelector(BTN)) break;                          // 每卡一个
             add(card, name); added++;

@@ -503,6 +503,7 @@
     document.addEventListener('click', (ev) => {
       // 新版 App 用原生 WKDownload 直接落盘（支持大文件），这里让开。
       if (window.__DSHM_NATIVE_DL__) return;
+      return; // 已交给原生下载/DSH 自带按钮，JS 不再抢
       try {
         const path = ev.composedPath ? ev.composedPath() : [];
         let anchor = null;
@@ -526,6 +527,7 @@
     const _open = window.open;
     window.open = function (url) {
       if (window.__DSHM_NATIVE_DL__) return _open.apply(this, arguments);
+      return _open.apply(this, arguments); // 不再拦截 window.open
       try {
         if (isFileUrl(String(url))) { saveFromUrl(String(url)); return null; }
       } catch (e) {}
@@ -635,9 +637,19 @@
       + 'border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(20,22,28,.72);'
       + 'color:#e8ece8;font-size:18px;line-height:38px;text-align:center;padding:0;'
       + 'backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-shadow:0 2px 8px rgba(0,0,0,.35)';
-    btn.addEventListener('click', (e) => {
+    btn.addEventListener('click', async (e) => {
       e.preventDefault(); e.stopPropagation();
-      try { location.href = '/__m/files'; } catch (err) {}
+      try {
+        const r = await fetch('/__m/files', { credentials: 'include' });
+        const ct = (r.headers.get('content-type') || '').toLowerCase();
+        if (r.ok && ct.indexOf('text/html') >= 0) {
+          location.href = '/__m/files';
+        } else {
+          alert('电脑端代理还没加载新版本。\n请双击桌面「安装后台守护(双击)」，UAC 点「是」重启一次，然后再点 📁。');
+        }
+      } catch (err) {
+        alert('打不开文件页：' + (err && err.message ? err.message : err));
+      }
     }, true);
     document.body.appendChild(btn);
   })();

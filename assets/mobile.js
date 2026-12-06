@@ -538,13 +538,15 @@ window.__DSHM_JS_V = 'rb-20261206-1';
     // 注意：这里只阻止冒泡，**不能 preventDefault**。
     // WebKit 里在 pointerdown/touchstart 上 preventDefault 会把后续 click 一并取消，
     // 导致我们的 click 处理器永远收不到事件（之前"点了没反应"就是这个原因）。
+    // 注意挂在 window 的捕获阶段：window → document → … → target。
+    // DSH 把打开查看器的回调挂在 document 捕获，只有 window 捕获才能抢在它前面。
     ['pointerdown', 'touchstart', 'pointerup', 'touchend'].forEach((type) => {
-      document.addEventListener(type, (e) => {
+      window.addEventListener(type, (e) => {
         const b = hitBtn(e);
         if (b) { e.stopPropagation(); e.stopImmediatePropagation(); }
       }, { capture: true, passive: true });
     });
-    document.addEventListener('click', (e) => {
+    window.addEventListener('click', (e) => {
       const b = hitBtn(e);
       if (!b) return;
       e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
@@ -569,7 +571,8 @@ window.__DSHM_JS_V = 'rb-20261206-1';
         if (btns.length) row = btns[btns.length - 1].parentElement;
       } catch (e) {}
       if (row) {
-        row.insertBefore(btn, row.firstChild);
+        const last = row.lastElementChild;
+        if (last) row.insertBefore(btn, last); else row.appendChild(btn);
       } else {
         // 兜底：正常流塞进卡片末尾
         try { card.style.display = 'flex'; card.style.alignItems = 'center'; } catch (e) {}

@@ -420,6 +420,23 @@ window.__DSHM_JS_V = 'clean-20261206';
   //
   // 之前试过的其它入口（链接按钮 / 查看器工具栏 / 悬浮按钮 / 图片角标）已全部删除。
   (() => {
+    // 常驻清理：旧版本在「文件查看器」工具栏留下的按钮（id=dshm-viewer-dl）。
+    // 已加载的旧页面不会因为服务器改代码就消失，所以由新脚本主动删除，
+    // 连 iframe 里的一起清（查看器可能是同源 iframe）。
+    const sweep = () => {
+      const docs = [document];
+      try {
+        document.querySelectorAll('iframe').forEach((f) => {
+          try { if (f.contentDocument) docs.push(f.contentDocument); } catch (e) {}
+        });
+      } catch (e) {}
+      for (const d of docs) {
+        try { const e = d.getElementById('dshm-viewer-dl'); if (e) e.remove(); } catch (e2) {}
+      }
+    };
+    setInterval(sweep, 500);
+    sweep();
+
     const FILE_RE = /^[^\n\r\/:*?"<>|]{1,120}\.(docx|doc|xlsx|xls|pptx|ppt|pdf|zip|rar|7z|tar\.gz|md|txt|csv|json|mp4|mov|mp3|wav)$/i;
 
     const b64 = (buf) => {

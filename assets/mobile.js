@@ -828,6 +828,82 @@
     schedule();
   })();
 
+
+  // ---------------------------------------------------------------- 文件卡片下载按钮
+  //
+  // DSH 的文件卡片（图四那种：图标 + 123.docx + "Word 文档，正文内容为 123" + 右侧 WPS 按钮）
+  // 本身没有下载键。这里在卡片右侧加一个 ⤓，点它把文件传回手机。
+  // 做法：找"纯文件名"叶子节点 -> 向上找宽卡片容器 -> 从页面文字里找同名完整路径 -> /api/file。
+  (() => {
+    const FILE_RE = /^[^\n\r\/:*?"<>|]{1,120}\.(docx|doc|xlsx|xls|pptx|ppt|pdf|zip|rar|7z|tar\.gz|md|txt|csv|json|mp4|mov|mp3|wav|png|jpg|jpeg)$/i;
+
+    const findPathFor = (name) => {
+      const text = document.body ? document.body.innerText : '';
+      const re = new RegExp('([A-Za-z]:\\\\[^\\n\\r]*?' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'i');
+      const m = re.exec(text || '');
+      return m ? m[1].trim() : '';
+    };
+
+    const addCardBtn = (card, name, pathText) => {
+      if (!card || card.getAttribute('data-dshm-card')) return;
+      card.setAttribute('data-dshm-card', '1');
+      try { const cs = getComputedStyle(card); if (cs.position === 'static') card.style.position = 'relative'; } catch (e) {}
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = '⤓';
+      btn.title = '下载到手机';
+      btn.style.cssText = 'position:absolute;right:64px;top:50%;transform:translateY(-50%);'
+        + 'width:34px;height:34px;border-radius:9px;border:1px solid rgba(255,255,255,.22);'
+        + 'background:rgba(255,255,255,.10);color:#e8ece8;font-size:17px;line-height:32px;text-align:center;padding:0;z-index:5';
+      btn.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const p0 = btn.getAttribute('data-path') || pathText || findPathFor(name);
+        if (!p0) { alert('没找到这个文件的完整路径'); return; }
+        const url = new URL('/api/file?path=' + encodeURIComponent(p0), location.href).href;
+        const prev = btn.textContent;
+        btn.textContent = '…';
+        setTimeout(() => { try { btn.textContent = prev; } catch (x) {} }, 1200);
+        try {
+          const h = window.webkit && window.webkit.messageHandlers;
+          if (h && h.dshmDownload) h.dshmDownload.postMessage({ url });
+          else if (typeof window.__dshmSaveUrl === 'function') window.__dshmSaveUrl(url);
+          else location.href = url;
+        } catch (err) { try { location.href = url; } catch (x) {} }
+      }, true);
+      btn.setAttribute('data-path', pathText || '');
+      card.appendChild(btn);
+    };
+
+    const scan = () => {
+      const leaves = document.querySelectorAll('div,span,p,a,strong,b');
+      for (const el of leaves) {
+        if (el.children.length !== 0) continue;
+        const name = (el.textContent || '').trim();
+        if (!FILE_RE.test(name)) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 40 || r.height < 10) continue;
+        // 向上找卡片：宽度超过屏幕 60%，高度 50~170
+        let card = el.parentElement;
+        for (let i = 0; i < 6 && card && card !== document.body; i++) {
+          const cr = card.getBoundingClientRect();
+          if (cr.width > window.innerWidth * 0.6 && cr.height >= 50 && cr.height <= 170) {
+            if (card.querySelector('img')) addCardBtn(card, name, findPathFor(name));
+            break;
+          }
+          card = card.parentElement;
+        }
+      }
+    };
+
+    let t = null;
+    const schedule = () => { if (t) return; t = setTimeout(() => { t = null; try { scan(); } catch (e) {} }, 400); };
+    window.addEventListener('resize', schedule, { passive: true });
+    setInterval(schedule, 2000);
+    try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
+    schedule();
+  })();
+
   // ---------------------------------------------------------------- 录音结束通知
   //
   // 原生侧只有在网页真正请求麦克风时才把音频会话切到 playAndRecord，

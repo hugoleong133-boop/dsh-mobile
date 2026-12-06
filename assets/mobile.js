@@ -635,6 +635,16 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       return false;
     };
 
+    let envCache = { hide: false, at: 0 };
+    const envHide = () => {
+      const now = (window.performance && performance.now) ? performance.now() : Date.now();
+      if (now - envCache.at < 500) return envCache.hide;
+      let hide = false;
+      try { hide = previewOpen() || activeTabIsFile(); } catch (e) {}
+      envCache = { hide, at: now };
+      return hide;
+    };
+
     const shouldShow = (card) => {
       try {
         if (!card || !document.body.contains(card)) return false;
@@ -655,9 +665,13 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       rafOn = true;
       const loop = () => {
         try {
-          document.querySelectorAll(BTN).forEach((b) => {
-            if (b.getAttribute('data-mode') === 'fixed' && b.__card && b.__place) b.__place();
-          });
+          const hide = envHide();
+          const list = document.querySelectorAll(BTN);
+          for (const b of list) {
+            if (b.getAttribute('data-mode') !== 'fixed') continue;
+            if (hide) { b.style.display = 'none'; continue; }
+            if (b.__place) b.__place();
+          }
         } catch (e) {}
         requestAnimationFrame(loop);
       };
@@ -688,13 +702,12 @@ window.__DSHM_JS_V = 'rb-20261206-2';
     setInterval(() => { if (!document.hidden) probeOverlay(); }, 2500);
 
     const refreshAll = () => {
-      try {
-        document.querySelectorAll(BTN).forEach((b) => {
-          const card = b.__card;
-          if (!card || !document.body.contains(card)) { b.remove(); return; }
-          if (b.__place) b.__place();
-        });
-      } catch (e) {}
+      const hide = envHide();
+      document.querySelectorAll(BTN).forEach((b) => {
+        const card = b.__card;
+        if (!card || !document.body.contains(card)) { b.remove(); return; }
+        b.style.display = hide ? 'none' : '';
+      });
     };
 
     const add = (card, name) => {
@@ -705,40 +718,18 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       btn.setAttribute('data-name', name);
       btn.textContent = '⤓';
       btn.title = '保存到手机';
-      // ---- 方案A：优先作为普通元素排进卡片的按钮行（不定位 → 不可能漂浮）----
-      const row = pickRow(card);
-      if (row) {
-        btn.style.cssText = 'flex:0 0 auto;width:36px;height:36px;border-radius:10px;'
-          + 'border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.10);'
-          + 'color:#e8ece8;font-size:18px;line-height:34px;text-align:center;padding:0;margin:0 8px';
-        // 插到「包含按钮的那一组」之前（通常就是 WPS 按钮组），保证在 WPS 左边
-        let anchorEl = null;
-        try {
-          for (const ch of row.children) {
-            if (ch !== btn && ch.querySelector && ch.querySelector('button')) { anchorEl = ch; break; }
-          }
-        } catch (e) {}
-        if (anchorEl) row.insertBefore(btn, anchorEl); else row.appendChild(btn);
-        btn.setAttribute('data-mode', 'flow');
-        btn.__card = card;
-        btn.__place = () => { btn.style.display = shouldShow(card) ? '' : 'none'; };
-      } else {
-        // ---- 兜底B：找不到行时，fixed + rAF 跟随卡片 ----
-        btn.style.cssText = 'position:fixed;width:36px;height:36px;border-radius:10px;'
-          + 'border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.10);'
-          + 'color:#e8ece8;font-size:18px;line-height:34px;text-align:center;padding:0;z-index:2147483000';
-        document.body.appendChild(btn);
-        btn.setAttribute('data-mode', 'fixed');
-        btn.__card = card;
-        btn.__place = () => {
-          const r = card.getBoundingClientRect();
-          if (!shouldShow(card)) { btn.style.display = 'none'; return; }
-          btn.style.display = '';
-          btn.style.left = Math.max(8, r.right - 140) + 'px';
-          btn.style.top = Math.round(r.top + r.height / 2 - 18) + 'px';
-        };
-        startRaf();
-      }
+      // ---- 绝对定位在卡片内部（卡片强制 relative）----
+      // 已验证：absolute 随内容滚动，不会像 fixed 那样漂移。
+      try { card.style.position = 'relative'; } catch (err) {}
+      btn.style.cssText = 'position:absolute;right:96px;top:50%;transform:translateY(-50%);'
+        + 'width:36px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,.25);'
+        + 'background:rgba(255,255,255,.10);color:#e8ece8;font-size:18px;line-height:34px;'
+        + 'text-align:center;padding:0;z-index:60';
+      card.appendChild(btn);
+      btn.setAttribute('data-mode', 'abs');
+      btn.__card = card;
+      btn.__place = () => { btn.style.display = envHide() ? 'none' : ''; };
+
       report({ type: 'cardbtn', action: 'add', name, mode: btn.getAttribute('data-mode') || '?', href: location.href, ts: Date.now() });
     };
 

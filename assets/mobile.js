@@ -454,6 +454,7 @@ window.__DSHM_JS_V = 'rb-20261206-1';
     };
 
     const runDownload = async (btn) => {
+      report({ type: 'cardbtntap', name: btn.getAttribute('data-name') || '', href: location.href, ts: Date.now() });
       const name = btn.getAttribute('data-name') || '';
       const p0 = btn.getAttribute('data-path') || pathFor(name);
       if (!p0) { alert('没找到「' + name + '」的完整路径'); return; }
@@ -483,11 +484,14 @@ window.__DSHM_JS_V = 'rb-20261206-1';
       const t = e.target;
       return t && t.closest ? t.closest(BTN) : null;
     };
-    ['pointerdown', 'touchstart'].forEach((type) => {
+    // 注意：这里只阻止冒泡，**不能 preventDefault**。
+    // WebKit 里在 pointerdown/touchstart 上 preventDefault 会把后续 click 一并取消，
+    // 导致我们的 click 处理器永远收不到事件（之前"点了没反应"就是这个原因）。
+    ['pointerdown', 'touchstart', 'pointerup', 'touchend'].forEach((type) => {
       document.addEventListener(type, (e) => {
         const b = hitBtn(e);
-        if (b) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }
-      }, { capture: true, passive: false });
+        if (b) { e.stopPropagation(); e.stopImmediatePropagation(); }
+      }, { capture: true, passive: true });
     });
     document.addEventListener('click', (e) => {
       const b = hitBtn(e);

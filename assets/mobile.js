@@ -790,7 +790,7 @@ window.__DSHM_JS_V = 'rb-20261206-2';
           if (cr.width > window.innerWidth * 0.6 && cr.height >= 56 && cr.height <= 190) {
             const ct = card.textContent || '';
             if (/[A-Za-z]:[\\/]/.test(ct)) break;                       // 查看器标题栏
-            if (!/(文档|文件|表格|演示文稿|压缩包|来自电脑|Word|PDF|Excel|PPT)/.test(ct)) break;
+            if (!/(文档|文件|表格|演示文稿|压缩包|来自电脑|Word|PDF|Excel|PPT|TXT|文本|代码|脚本|JSON|CSV|Markdown|日志|图片|音频|视频|ZIP|压缩|RAR|HTML)/i.test(ct)) break;
             if (!card.querySelector('svg,img')) break;                   // 必须有图标，排除纯文字行
             if (card.querySelector(BTN)) break;                          // 每卡一个
             add(card, name); added++;

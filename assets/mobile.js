@@ -591,23 +591,14 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       btn.setAttribute('data-name', name);
       btn.textContent = '⤓';
       btn.title = '保存到手机';
-      btn.style.cssText = 'flex:0 0 auto;width:36px;height:36px;border-radius:10px;'
-        + 'border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.10);color:#e8ece8;'
-        + 'font-size:18px;line-height:34px;text-align:center;padding:0;margin-right:8px';
-      // 优先插进卡片里已有的按钮行（WPS 按钮那一行），跟随正常布局滚动，不会漂浮
-      let row = null;
-      try {
-        const btns = card.querySelectorAll('button');
-        if (btns.length) row = btns[btns.length - 1].parentElement;
-      } catch (e) {}
-      if (row) {
-        const last = row.lastElementChild;
-        if (last) row.insertBefore(btn, last); else row.appendChild(btn);
-      } else {
-        // 兜底：正常流塞进卡片末尾
-        try { card.style.display = 'flex'; card.style.alignItems = 'center'; } catch (e) {}
-        card.appendChild(btn);
-      }
+      // 直接锚定在卡片自身（强制 card 成为定位祖先），位置固定在 WPS 按钮左边。
+      // 不塞进任何按钮行/下拉容器，页面重渲染也不会被挤走。
+      try { card.style.position = 'relative'; } catch (e) {}
+      btn.style.cssText = 'position:absolute;right:96px;top:50%;transform:translateY(-50%);'
+        + 'width:36px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,.25);'
+        + 'background:rgba(255,255,255,.10);color:#e8ece8;font-size:18px;line-height:34px;'
+        + 'text-align:center;padding:0;z-index:60';
+      card.appendChild(btn);
       report({ type: 'cardbtn', action: 'add', name, href: location.href, ts: Date.now() });
     };
 

@@ -418,34 +418,6 @@
   //
   // 之前试过的其它入口（链接按钮 / 查看器工具栏 / 悬浮按钮 / 图片角标）已全部删除。
   (() => {
-    // 常驻清理：旧版本在「文件查看器」工具栏留下的按钮（id=dshm-viewer-dl）。
-    // 已加载的旧页面不会因为服务器改代码就消失，所以由新脚本主动删除，
-    // 连 iframe 里的一起清（查看器可能是同源 iframe）。
-    const sweep = () => {
-      const docs = [document];
-      try {
-        document.querySelectorAll('iframe').forEach((f) => {
-          try { if (f.contentDocument) docs.push(f.contentDocument); } catch (e) {}
-        });
-      } catch (e) {}
-      for (const d of docs) {
-        try { const e = d.getElementById('dshm-viewer-dl'); if (e) e.remove(); } catch (e2) {}
-        // 不依赖 id：顶部工具栏里任何 20~48px、文本是 ⤓ 的按钮都清掉
-        try {
-          d.querySelectorAll('button, [role="button"], div[role="button"]').forEach((b) => {
-            const r0 = b.getBoundingClientRect();
-            if (r0.top < -20 || r0.top > 180) return;
-            if (r0.width < 20 || r0.width > 48 || r0.height < 20 || r0.height > 48) return;
-            const txt = (b.textContent || '').trim();
-            const title = (b.getAttribute('title') || '') + (b.getAttribute('aria-label') || '');
-            if (txt === '⤓' || title.indexOf('下载到手机') >= 0) b.remove();
-          });
-        } catch (e3) {}
-      }
-    };
-    setInterval(sweep, 5000); // 只做兜底，避免和旧脚本互相抢导致闪烁
-    sweep();
-
     const FILE_RE = /^[^\n\r\/:*?"<>|]{1,120}\.(docx|doc|xlsx|xls|pptx|ppt|pdf|zip|rar|7z|tar\.gz|md|txt|csv|json|mp4|mov|mp3|wav)$/i;
 
     const b64 = (buf) => {

@@ -178,3 +178,17 @@ html[data-dshm-keyboard] #root {
   opacity: 0 !important;
   pointer-events: none !important;
 }
+
+
+/*
+ * 隐藏 DSH 移动端布局自带的「下载」按钮（桌面宽屏不渲染它，所以电脑看不到）。
+ * 只匹配 aria-label / title 里含 download / 下载 的元素；
+ * 我们自己的卡片按钮 title 是「保存到手机」，不受影响。
+ */
+[aria-label*="download" i],
+[title*="download" i],
+[aria-label*="下载"],
+[title*="下载"] {
+  display: none !important;
+  visibility: hidden !important;
+}

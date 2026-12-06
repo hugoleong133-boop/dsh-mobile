@@ -556,6 +556,15 @@ window.__DSHM_JS_V = 'rb-20261206-1';
     };
 
     const scan = () => {
+      // 只在「聊天页」生效：聊天页底部输入框可见；文件查看器里输入框不可见。
+      const composer = document.querySelector('textarea, div[contenteditable="true"]');
+      if (composer) {
+        const cr = composer.getBoundingClientRect();
+        const visible = composer.offsetParent !== null && cr.width > 60 && cr.height > 12
+          && cr.bottom > 0 && cr.top < window.innerHeight;
+        if (!visible) return;   // 查看器里不加按钮
+      }
+
       let added = 0;
       const els = document.querySelectorAll('div,span,p,a,strong,b');
       for (const el of els) {

@@ -30,11 +30,10 @@
 	     NSAllowsArbitraryLoadsInWebContent，否则 Safari 能开、App 里黑屏。 -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
+		<!-- iOS 10+ 规则：只要出现 NSAllowsArbitraryLoadsInWebContent / NSAllowsLocalNetworking
+		     等子键，NSAllowsArbitraryLoads 就会被整体忽略，URLSession 仍会被 ATS 拦截
+		     （表现为 “requires a secure connection”）。所以这里只保留 NSAllowsArbitraryLoads。 -->
 		<key>NSAllowsArbitraryLoads</key>
-		<true/>
-		<key>NSAllowsArbitraryLoadsInWebContent</key>
-		<true/>
-		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>

@@ -23,7 +23,7 @@ import { execFileSync, execFile } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { readFileSync, existsSync, writeFileSync, mkdirSync, appendFileSync, statSync, renameSync } from 'node:fs';
+import { readFileSync, existsSync, writeFileSync, mkdirSync, appendFileSync, statSync, renameSync, readdirSync, createReadStream } from 'node:fs';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
@@ -849,6 +849,165 @@ function handle(req, res) {
   // 把 /__m/wx/... 转发到本机 wechat-bridge（127.0.0.1:8770）。
   // 为什么不直接开 8770 给手机：8765 已经对手机放行，且带配对鉴权；
   // 新增端口需要管理员权限加防火墙规则，走这里可完全避免。
+  // ---------------------------------------------------------------- 手机浏览 / 下载电脑文件
+  //
+  // 手机端 App 里只有 DSH 自己在对话里渲染出来的附件才有「下载」按钮；
+  // 电脑上随便一个文件（包括就地生成的产物、桌面上的 ipa）没有入口。
+  // 这里加两个端点：
+  //   GET /__m/files?path=<目录>   列出目录（手机友好的 HTML）
+  //   GET /__m/dl?path=<文件>      以附件形式下载
+  // 只为已配对的人开放（cookie 或 ?k=PIN），并且限制在允许的根目录内。
+  const SHARE_ROOTS = (() => {
+    const env = process.env.DSHM_SHARE_ROOT;
+    if (env) return env.split(';').map((s) => s.trim()).filter(Boolean).map((s) => path.resolve(s));
+    const roots = ['D:' + path.sep, 'C:' + path.sep + 'Users' + path.sep + '14299'];
+    return roots.map((s) => path.resolve(s));
+  })();
+
+  function shareAllowed(p0) {
+    let abs;
+    try { abs = path.resolve(p0); } catch { return false; }
+    const low = abs.toLowerCase();
+    return SHARE_ROOTS.some((r) => {
+      const rl = r.toLowerCase();
+      return low === rl || low.startsWith(rl.endsWith(path.sep) ? rl : rl + path.sep);
+    });
+  }
+
+  function authedOrPin(req2, url2) {
+    if (isAuthed(req2)) return true;
+    const k = url2.searchParams.get('k');
+    return !!(k && STATE.pin && safeEqual(String(k), String(STATE.pin)));
+  }
+
+  if (pathname === '/__m/files') {
+    if (!authedOrPin(req, url)) {
+      res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('pair first\n');
+      return;
+    }
+    let dir = url.searchParams.get('path') || SHARE_ROOTS[0];
+    try { dir = path.resolve(dir); } catch { }
+    if (!shareAllowed(dir)) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('forbidden\n');
+      return;
+    }
+    let names = [];
+    try { names = readdirSync(dir); } catch (e) {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('目录读取失败: ' + e.message + '\n');
+      return;
+    }
+    const entries = [];
+    for (const name of names) {
+      const full = path.join(dir, name);
+      let st; try { st = statSync(full); } catch { continue; }
+      entries.push({ name, isDir: st.isDirectory(), size: st.size });
+    }
+    entries.sort((a, b) => (a.isDir === b.isDir) ? a.name.localeCompare(b.name) : (a.isDir ? -1 : 1));
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const fmt = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
+    const kq = encodeURIComponent(STATE.pin);
+    const rows = entries.map((e2) => {
+      const full = path.join(dir, e2.name);
+      const href = '/__m/' + (e2.isDir ? 'files' : 'dl') + '?path=' + encodeURIComponent(full) + '&k=' + kq;
+      return '<a class="row" href="' + href + '"><span class="ico">' + (e2.isDir ? '📁' : '📄') + '</span>'
+        + '<span class="nm">' + esc(e2.name) + '</span><span class="sz">' + (e2.isDir ? '' : fmt(e2.size)) + '</span></a>';
+    }).join('');
+    const parent = path.dirname(dir);
+    const up = (shareAllowed(parent) && parent !== dir)
+      ? '<a class="row" href="/__m/files?path=' + encodeURIComponent(parent) + '&k=' + kq + '"><span class="ico">⬆️</span><span class="nm">上一级</span><span class="sz"></span></a>'
+      : '';
+    const html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+      + '<title>电脑文件</title><style>'
+      + 'body{margin:0;background:#111;color:#eee;font:15px/1.4 -apple-system,system-ui,sans-serif}'
+      + 'header{position:sticky;top:0;background:#1a1a1a;padding:14px 16px;border-bottom:1px solid #2a2a2a}'
+      + 'header h1{margin:0;font-size:15px;font-weight:600;color:#9ad0a8}header p{margin:4px 0 0;font-size:12px;color:#888;word-break:break-all}'
+      + 'main{padding:8px 10px 40px}'
+      + '.row{display:flex;align-items:center;gap:10px;padding:12px 10px;border-radius:10px;text-decoration:none;color:#eee}'
+      + '.row:active{background:#222}.ico{width:22px;text-align:center}.nm{flex:1;word-break:break-all}.sz{color:#777;font-size:12px}'
+      + '.empty{color:#777;text-align:center;padding:40px}'
+      + '</style></head><body><header><h1>电脑文件</h1><p>' + esc(dir) + '</p></header><main>'
+      + up + (rows || '<p class="empty">空目录</p>') + '</main></body></html>';
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(html);
+    return;
+  }
+
+  if (pathname === '/__m/raw') {
+    // 内嵌显示（不强制下载）：图片/PDF 等直接渲染，手机可长按「存储到照片」。
+    // 这条不依赖 App 是否为支持 WKDownload 的新版，任何版本都能用。
+    if (!authedOrPin(req, url)) {
+      res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('pair first\n');
+      return;
+    }
+    let file = url.searchParams.get('path') || '';
+    try { file = path.resolve(file); } catch { }
+    if (!file || !shareAllowed(file)) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('forbidden\n');
+      return;
+    }
+    let st; try { st = statSync(file); } catch {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('not found\n');
+      return;
+    }
+    if (!st.isFile()) { res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' }); res.end('not a file\n'); return; }
+    const ext = path.extname(file).toLowerCase();
+    const MIME = {
+      '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+      '.webp': 'image/webp', '.svg': 'image/svg+xml', '.bmp': 'image/bmp', '.heic': 'image/heic',
+      '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.json': 'application/json; charset=utf-8',
+      '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4',
+    };
+    res.writeHead(200, {
+      'content-type': MIME[ext] || 'application/octet-stream',
+      'content-length': st.size,
+      'content-disposition': 'inline',
+      'cache-control': 'no-store',
+    });
+    createReadStream(file).on('error', () => { try { res.destroy(); } catch { } }).pipe(res);
+    return;
+  }
+
+  if (pathname === '/__m/dl') {
+    if (!authedOrPin(req, url)) {
+      res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('pair first\n');
+      return;
+    }
+    let file = url.searchParams.get('path') || '';
+    try { file = path.resolve(file); } catch { }
+    if (!file || !shareAllowed(file)) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('forbidden\n');
+      return;
+    }
+    let st; try { st = statSync(file); } catch {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('not found\n');
+      return;
+    }
+    if (!st.isFile()) {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('not a file\n');
+      return;
+    }
+    const name = path.basename(file);
+    const ascii = name.replace(/[^\x20-\x7E]/g, '_');
+    res.writeHead(200, {
+      'content-type': 'application/octet-stream',
+      'content-length': st.size,
+      'content-disposition': 'attachment; filename="' + ascii + '"; filename*=UTF-8\'\'' + encodeURIComponent(name),
+      'cache-control': 'no-store',
+    });
+    createReadStream(file).on('error', () => { try { res.destroy(); } catch { } }).pipe(res);
+    return;
+  }
+
   if (pathname === '/__m/wx' || pathname.startsWith('/__m/wx/')) {
     const sub = pathname.replace(/^\/__m\/wx/, '') || '/';
     const targetPath = (sub.startsWith('/') ? sub : '/' + sub) + (url.search || '');

@@ -853,7 +853,7 @@
       btn.type = 'button';
       btn.textContent = '⤓';
       btn.title = '下载到手机';
-      btn.style.cssText = 'position:absolute;right:64px;top:50%;transform:translateY(-50%);'
+      btn.style.cssText = 'position:absolute;right:96px;top:50%;transform:translateY(-50%);'
         + 'width:34px;height:34px;border-radius:9px;border:1px solid rgba(255,255,255,.22);'
         + 'background:rgba(255,255,255,.10);color:#e8ece8;font-size:17px;line-height:32px;text-align:center;padding:0;z-index:5';
       btn.addEventListener('click', (e) => {
@@ -887,8 +887,8 @@
         let card = el.parentElement;
         for (let i = 0; i < 6 && card && card !== document.body; i++) {
           const cr = card.getBoundingClientRect();
-          if (cr.width > window.innerWidth * 0.6 && cr.height >= 50 && cr.height <= 170) {
-            if (card.querySelector('img')) addCardBtn(card, name, findPathFor(name));
+          if (cr.width > window.innerWidth * 0.6 && cr.height >= 36 && cr.height <= 190) {
+            addCardBtn(card, name, findPathFor(name));
             break;
           }
           card = card.parentElement;

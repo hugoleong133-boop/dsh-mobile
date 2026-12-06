@@ -746,7 +746,24 @@
       const existing = document.getElementById('dshm-viewer-dl');
       const hit = findHeaderEl();
       if (!hit) { if (existing) existing.remove(); return; }
-      if (existing) { existing.setAttribute('data-path', hit.path); return; }
+      // 已有按钮时也要重新定位（SPA 路由切换、横竖屏变化都会换位置）
+      const place = (el, rect) => {
+        let tr = rect;
+        try {
+          const range = document.createRange();
+          range.selectNodeContents(hit.el);
+          const b = range.getBoundingClientRect();
+          if (b && b.width > 0 && b.height > 0) tr = b;
+        } catch (e) {}
+        el.style.left = Math.min(window.innerWidth - 44, tr.right + 10) + 'px';
+        el.style.top = Math.max(6, tr.top + (tr.height - 30) / 2) + 'px';
+      };
+
+      if (existing) {
+        existing.setAttribute('data-path', hit.path);
+        try { place(existing, hit.rect); } catch (e) {}
+        return;
+      }
 
       const btn = document.createElement('button');
       btn.id = 'dshm-viewer-dl';

@@ -559,7 +559,9 @@ window.__DSHM_JS_V = 'rb-20261206-1';
         try {
           const txt = (el.textContent || '').trim();
           const title = el.getAttribute('title') || '';
-          const isCandidate = el.id === 'dshm-viewer-dl' || title.indexOf('下载到手机') >= 0 || txt === '⤓';
+          const r0 = el.getBoundingClientRect();
+          const inTop = r0.top > -20 && r0.top < 220 && r0.width >= 16 && r0.width <= 90 && r0.height >= 16 && r0.height <= 90;
+          const isCandidate = inTop || el.id === 'dshm-viewer-dl' || title.indexOf('下载到手机') >= 0 || txt === '⤓';
           if (!isCandidate) continue;
           const key = where + '|' + (el.outerHTML || '').slice(0, 120);
           if (reported.has(key)) continue;

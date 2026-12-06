@@ -492,7 +492,8 @@ window.__DSHM_JS_V = 'rb-20261206-1';
       const name = btn.getAttribute('data-name') || '';
       let url = findApiUrl(name);
       if (!url) {
-        const p0 = btn.getAttribute('data-path') || pathFor(name);
+        const p0 = btn.getAttribute('data-path') || pathFor(name)
+          || (window.__dshmPathOf ? window.__dshmPathOf(name) : '');
         if (p0) {
           url = new URL('/api/file?path=' + encodeURIComponent(p0), location.href).href;
         } else {
@@ -508,7 +509,7 @@ window.__DSHM_JS_V = 'rb-20261206-1';
           if (!url) { report({ type: 'cardbtnerr', name, reason: 'no-url', ts: Date.now() }); alert('没找到「' + name + '」的文件地址'); return; }
         }
       }
-      report({ type: 'cardbtnurl', name, url: url.slice(0, 300), ts: Date.now() });
+      report({ type: 'cardbtnurl', name, url: url.slice(0, 300), cached: (window.__dshmPathOf ? window.__dshmPathOf(name) : ''), ts: Date.now() });
       const prev = btn.textContent;
       btn.textContent = '…';
       try {
@@ -608,6 +609,46 @@ window.__DSHM_JS_V = 'rb-20261206-1';
     setInterval(scan, 1500);
     try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
     scan();
+  })();
+
+  // ---------------------------------------------------------------- 文件名→真实路径 收集器
+  //
+  // 聊天列表是虚拟化的，滚出视口的消息 DOM 会被回收，正文里的「路径：D:\...」取不到。
+  // 但文件在查看器里打开时，标题栏一定显示完整路径。
+  // 所以：任何页面只要出现「盘符:\...\文件名.ext」，就把 文件名→路径 记到 localStorage，
+  // 之后在聊天里点 ⤓ 直接查缓存，不再依赖当前 DOM。
+  (() => {
+    const KEY = 'dshm.paths.v1';
+    const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { return {}; } };
+    const save = (m) => { try { localStorage.setItem(KEY, JSON.stringify(m)); } catch (e) {} };
+
+    const harvest = () => {
+      try {
+        const txt = document.body ? document.body.innerText : '';
+        if (!txt || txt.indexOf(':') < 0) return 0;
+        const re = /([A-Za-z]:\\[^\n\r"<>|]*?\.([A-Za-z0-9]{2,8}))(?![A-Za-z0-9])/g;
+        const map = load();
+        let m, n = 0;
+        while ((m = re.exec(txt)) !== null) {
+          const full = m[1].trim().replace(/[.,;，。；]+$/, '');
+          const base = full.split(/[\\/]/).pop();
+          if (!base || base.length > 120) continue;
+          const k = base.toLowerCase();
+          if (!map[k] || map[k].path !== full) { map[k] = { path: full, ts: Date.now() }; n++; }
+        }
+        if (n) save(map);
+        return n;
+      } catch (e) { return 0; }
+    };
+
+    window.__dshmPathOf = (name) => {
+      const map = load();
+      const hit = map[(name || '').toLowerCase()];
+      return hit ? hit.path : '';
+    };
+
+    setInterval(harvest, 1500);
+    harvest();
   })();
 
   // ---------------------------------------------------------------- 录音结束通知

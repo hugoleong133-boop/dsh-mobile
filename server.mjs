@@ -912,7 +912,7 @@ function handle(req, res) {
     const rows = entries.map((e2) => {
       const full = path.join(dir, e2.name);
       const href = '/__m/' + (e2.isDir ? 'files' : 'dl') + '?path=' + encodeURIComponent(full) + '&k=' + kq;
-      return '<a class="row" href="' + href + '"><span class="ico">' + (e2.isDir ? '📁' : '📄') + '</span>'
+      return '<a class="row" data-dl="1" href="' + href + '"><span class="ico">' + (e2.isDir ? '📁' : '📄') + '</span>'
         + '<span class="nm">' + esc(e2.name) + '</span><span class="sz">' + (e2.isDir ? '' : fmt(e2.size)) + '</span></a>';
     }).join('');
     const parent = path.dirname(dir);
@@ -929,7 +929,13 @@ function handle(req, res) {
       + '.row:active{background:#222}.ico{width:22px;text-align:center}.nm{flex:1;word-break:break-all}.sz{color:#777;font-size:12px}'
       + '.empty{color:#777;text-align:center;padding:40px}'
       + '</style></head><body><header><h1>电脑文件</h1><p>' + esc(dir) + '</p></header><main>'
-      + up + (rows || '<p class="empty">空目录</p>') + '</main></body></html>';
+      + up + (rows || '<p class="empty">空目录</p>') + '</main>'
+      + '<script>document.addEventListener("click",function(e){'
+      + 'var a=e.target.closest&&e.target.closest("a[data-dl]");if(!a)return;'
+      + 'if((a.getAttribute("href")||"").indexOf("/__m/files")>=0)return;'
+      + 'try{if(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.dshmDownload){e.preventDefault();window.webkit.messageHandlers.dshmDownload.postMessage({url:a.href});}}catch(err){}'
+      + '},true);</script>'
+      + '</body></html>';
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
     res.end(html);
     return;

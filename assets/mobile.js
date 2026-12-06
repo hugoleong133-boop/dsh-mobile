@@ -618,6 +618,30 @@
     schedule();
   })();
 
+
+  // ---------------------------------------------------------------- 「文件」入口按钮
+  //
+  // 手机上没有「下载电脑文件」的入口。这里在右上角放一个很小、半透明的 📁 按钮，
+  // 点一下打开代理自带的文件浏览页（/__m/files），可以逐层进目录、点文件下载。
+  // 只由代理注入，电脑端完全不受影响。
+  (() => {
+    if (document.getElementById('dshm-files-btn')) return;
+    const btn = document.createElement('button');
+    btn.id = 'dshm-files-btn';
+    btn.type = 'button';
+    btn.textContent = '📁';
+    btn.title = '电脑文件（下载到手机）';
+    btn.style.cssText = 'position:fixed;right:8px;top:92px;z-index:2147481900;width:38px;height:38px;'
+      + 'border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(20,22,28,.72);'
+      + 'color:#e8ece8;font-size:18px;line-height:38px;text-align:center;padding:0;'
+      + 'backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-shadow:0 2px 8px rgba(0,0,0,.35)';
+    btn.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      try { location.href = '/__m/files'; } catch (err) {}
+    }, true);
+    document.body.appendChild(btn);
+  })();
+
   // ---------------------------------------------------------------- 录音结束通知
   //
   // 原生侧只有在网页真正请求麦克风时才把音频会话切到 playAndRecord，

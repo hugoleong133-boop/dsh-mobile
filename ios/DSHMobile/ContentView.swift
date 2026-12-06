@@ -833,6 +833,7 @@ struct WebContainer: UIViewRepresentable {
         controller.add(context.coordinator, name: "dshmSave")
         controller.add(context.coordinator, name: "dshmPing")
         controller.add(context.coordinator, name: "dshmMicEnd")
+        controller.add(context.coordinator, name: "dshmDownload")
         controller.addUserScript(WKUserScript(
             source: Self.bootstrapJS,
             injectionTime: .atDocumentStart,
@@ -869,12 +870,13 @@ struct WebContainer: UIViewRepresentable {
         view.configuration.userContentController.removeScriptMessageHandler(forName: "dshmSave")
         view.configuration.userContentController.removeScriptMessageHandler(forName: "dshmPing")
         view.configuration.userContentController.removeScriptMessageHandler(forName: "dshmMicEnd")
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "dshmDownload")
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler,
                              UIDocumentPickerDelegate, PHPickerViewControllerDelegate,
                              UIImagePickerControllerDelegate, UINavigationControllerDelegate,
-                             WKDownloadDelegate {
+                             WKDownloadDelegate, URLSessionDownloadDelegate {
         private let parent: WebContainer
         private var loadedKey = ""
         /// 本次加载页面的 host，用于媒体采集授权白名单（换页要跟着换）。
@@ -971,6 +973,63 @@ struct WebContainer: UIViewRepresentable {
                 text += "还报错的话说明请求没走到 App 的放行逻辑——试试在 Safari 里打开同一地址。"
             }
             parent.failure = text
+        }
+
+        // MARK: - 原生流式下载（dshmDownload 通道）
+        //
+        // 网页侧把要下载的 URL 发过来，App 用 URLSession 下载到临时目录，
+        // 完成后弹系统分享面板。边下边写盘，GB 级文件也不占内存。
+        private lazy var dlSession: URLSession = {
+            let cfg = URLSessionConfiguration.default
+            cfg.timeoutIntervalForRequest = 3600
+            cfg.timeoutIntervalForResource = 86400
+            return URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
+        }()
+
+        private func presentShare(_ fileURL: URL) {
+            let activity = UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
+            if let host = topViewController() {
+                activity.popoverPresentationController?.sourceView = host.view
+                host.present(activity, animated: true)
+            }
+        }
+
+        private func showDownloadError(_ msg: String) {
+            let alert = UIAlertController(title: "下载失败", message: msg, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "好", style: .default))
+            if let host = topViewController() { host.present(alert, animated: true) }
+        }
+
+        func urlSession(_ session: URLSession,
+                        downloadTask: URLSessionDownloadTask,
+                        didFinishDownloadingTo location: URL) {
+            let name = downloadTask.response?.suggestedFilename ?? "download"
+            let safe = name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "\\", with: "_")
+            let dest = FileManager.default.temporaryDirectory.appendingPathComponent("dshm-dl-" + safe)
+            try? FileManager.default.removeItem(at: dest)
+            do { try FileManager.default.moveItem(at: location, to: dest) }
+            catch { DispatchQueue.main.async { self.showDownloadError(error.localizedDescription) }; return }
+            DispatchQueue.main.async { self.presentShare(dest) }
+        }
+
+        func urlSession(_ session: URLSession,
+                        task: URLSessionTask,
+                        didCompleteWithError error: Error?) {
+            if let e = error, (e as NSError).code != NSURLErrorCancelled {
+                DispatchQueue.main.async { self.showDownloadError(e.localizedDescription) }
+            }
+        }
+
+        func urlSession(_ session: URLSession,
+                        didReceive challenge: URLAuthenticationChallenge,
+                        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+                  let trust = challenge.protectionSpace.serverTrust,
+                  Self.allowsSelfSigned(challenge.protectionSpace.host) else {
+                completionHandler(.performDefaultHandling, nil)
+                return
+            }
+            completionHandler(.useCredential, URLCredential(trust: trust))
         }
 
         // MARK: - 文件下载（原生流式，支持大文件）
@@ -1338,6 +1397,17 @@ struct WebContainer: UIViewRepresentable {
             if message.name == "dshmMicEnd" {
                 // 网页录音结束：切回 playback，避免蓝牙一直停在窄带 HFP
                 AudioSessionManager.shared.endRecording()
+                return
+            }
+
+            if message.name == "dshmDownload" {
+                // 原生流式下载：JS 把 URL 发过来，App 用 URLSession 边下边写盘，
+                // 完后弹系统分享面板。支持任意大小（不受 base64 / 内存限制）。
+                if let body = message.body as? [String: Any],
+                   let us = body["url"] as? String,
+                   let u = URL(string: us) {
+                    dlSession.downloadTask(with: u).resume()
+                }
                 return
             }
 

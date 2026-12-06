@@ -533,6 +533,69 @@
     inject();
   })();
 
+  // ---------------------------------------------------------------- 下载按钮探针（诊断用）
+  //
+  // 目的：搞清楚查看器里那个 ⤓ 到底是什么元素、由谁创建、在哪一层文档里。
+  // 找到后把 outerHTML 和父链上报到 /__m/diag，服务端可见。
+  (() => {
+    const reported = new Set();
+    const report = (payload) => {
+      try {
+        fetch('/__m/diag', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+          credentials: 'same-origin',
+        }).catch(() => {});
+      } catch (e) {}
+    };
+
+    const inspectDoc = (doc, where) => {
+      if (!doc) return;
+      let els = [];
+      try { els = Array.prototype.slice.call(doc.querySelectorAll('[title="下载到手机"],#dshm-viewer-dl,button')); } catch (e) {}
+      for (const el of els) {
+        try {
+          const txt = (el.textContent || '').trim();
+          const title = el.getAttribute('title') || '';
+          const isCandidate = el.id === 'dshm-viewer-dl' || title.indexOf('下载到手机') >= 0 || txt === '⤓';
+          if (!isCandidate) continue;
+          const key = where + '|' + (el.outerHTML || '').slice(0, 120);
+          if (reported.has(key)) continue;
+          reported.add(key);
+          const chain = [];
+          let p = el;
+          for (let i = 0; i < 8 && p; i++) {
+            chain.push(p.tagName + (p.id ? '#' + p.id : '') + '.' + String(p.className || '').slice(0, 60));
+            p = p.parentElement;
+          }
+          report({
+            type: 'dlprobe',
+            where,
+            href: location.href,
+            html: (el.outerHTML || '').slice(0, 600),
+            text: txt.slice(0, 60),
+            title: title.slice(0, 60),
+            chain: chain.join(' <- '),
+            ts: Date.now(),
+          });
+        } catch (e) {}
+      }
+    };
+
+    const probe = () => {
+      inspectDoc(document, 'top');
+      try {
+        document.querySelectorAll('iframe').forEach((f, i) => {
+          try { inspectDoc(f.contentDocument, 'iframe[' + i + '] ' + (f.src || '')); } catch (e) {}
+        });
+      } catch (e) {}
+    };
+
+    setInterval(probe, 2000);
+    probe();
+  })();
+
   // ---------------------------------------------------------------- 录音结束通知
   //
   // 原生侧只有在网页真正请求麦克风时才把音频会话切到 playAndRecord，

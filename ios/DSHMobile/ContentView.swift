@@ -839,6 +839,15 @@ struct WebContainer: UIViewRepresentable {
             forMainFrameOnly: true
         ))
 
+        // 告诉页面：本 App 支持原生流式下载（WKDownload）。
+        // mobile.js 看到这个标志就让开，改由原生把 /api/file 直接下到磁盘，
+        // 这样几 GB 的文件也不用经过 base64 字符串，内存不会爆。
+        controller.addUserScript(WKUserScript(
+            source: "window.__DSHM_NATIVE_DL__=true;",
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        ))
+
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
@@ -864,13 +873,16 @@ struct WebContainer: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler,
                              UIDocumentPickerDelegate, PHPickerViewControllerDelegate,
-                             UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+                             UIImagePickerControllerDelegate, UINavigationControllerDelegate,
+                             WKDownloadDelegate {
         private let parent: WebContainer
         private var loadedKey = ""
         /// 本次加载页面的 host，用于媒体采集授权白名单（换页要跟着换）。
         private var trustedHost = ""
         private var openPanelCompletion: (([URL]?) -> Void)?
         private var pingTimer: Timer?
+        /// 每个 WKDownload 的目标落盘路径（下载完成时用它弹分享面板）
+        private var downloadDest: [ObjectIdentifier: URL] = [:]
 
         init(_ parent: WebContainer) {
             self.parent = parent
@@ -959,6 +971,88 @@ struct WebContainer: UIViewRepresentable {
                 text += "还报错的话说明请求没走到 App 的放行逻辑——试试在 Safari 里打开同一地址。"
             }
             parent.failure = text
+        }
+
+        // MARK: - 文件下载（原生流式，支持大文件）
+        //
+        // /api/file 的响应带 Content-Disposition: attachment（或 MIME 无法内联显示）。
+        // 以前 iOS 的 WKWebView 遇到这种响应什么也不做，点下载等于没反应。
+        // 这里改成 .download：WebKit 边收边写盘，完全不经过 JS/base64，
+        // 因此几个 GB 的文件也只是占磁盘，不会撑爆内存。
+        func webView(_ webView: WKWebView,
+                     decidePolicyFor navigationResponse: WKNavigationResponse,
+                     decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+            let resp = navigationResponse.response
+            var isAttachment = false
+            if let http = resp as? HTTPURLResponse {
+                let cd = (http.value(forHTTPHeaderField: "Content-Disposition") ?? "").lowercased()
+                if cd.contains("attachment") { isAttachment = true }
+            }
+            let urlStr = resp.url?.absoluteString ?? ""
+            let isFileApi = urlStr.contains("/api/file")
+            if !navigationResponse.canShowMIMEType || isAttachment || isFileApi {
+                decisionHandler(.download)
+                return
+            }
+            decisionHandler(.allow)
+        }
+
+        func webView(_ webView: WKWebView,
+                     navigationAction: WKNavigationAction,
+                     didBecome download: WKDownload) {
+            download.delegate = self
+        }
+
+        func webView(_ webView: WKWebView,
+                     navigationResponse: WKNavigationResponse,
+                     didBecome download: WKDownload) {
+            download.delegate = self
+        }
+
+        func download(_ download: WKDownload,
+                      decideDestinationUsing response: URLResponse,
+                      suggestedFilename: String,
+                      completionHandler: @escaping (URL?) -> Void) {
+            let fm = FileManager.default
+            let dir = fm.temporaryDirectory.appendingPathComponent("dshm-downloads", isDirectory: true)
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            var name = suggestedFilename.isEmpty ? "download.bin" : suggestedFilename
+            name = name.replacingOccurrences(of: "/", with: "_")
+                       .replacingOccurrences(of: "\\", with: "_")
+            let dest = dir.appendingPathComponent(name)
+            try? fm.removeItem(at: dest)
+            downloadDest[ObjectIdentifier(download)] = dest
+            completionHandler(dest)
+        }
+
+        func downloadDidFinish(_ download: WKDownload) {
+            let key = ObjectIdentifier(download)
+            guard let url = downloadDest[key] else { return }
+            downloadDest.removeValue(forKey: key)
+            let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            if let host = topViewController() {
+                activity.popoverPresentationController?.sourceView = host.view
+                host.present(activity, animated: true)
+            }
+        }
+
+        func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+            downloadDest.removeValue(forKey: ObjectIdentifier(download))
+            let alert = UIAlertController(title: "下载失败", message: error.localizedDescription, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "好", style: .default))
+            if let host = topViewController() { host.present(alert, animated: true) }
+        }
+
+        func download(_ download: WKDownload,
+                      didReceive challenge: URLAuthenticationChallenge,
+                      completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+                  let trust = challenge.protectionSpace.serverTrust,
+                  Self.allowsSelfSigned(challenge.protectionSpace.host) else {
+                completionHandler(.performDefaultHandling, nil)
+                return
+            }
+            completionHandler(.useCredential, URLCredential(trust: trust))
         }
 
         /// 接受私有地址的自签证书。

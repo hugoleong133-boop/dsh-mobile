@@ -501,6 +501,8 @@
 
     // 1) 点击拦截：<a href="/api/file?...">
     document.addEventListener('click', (ev) => {
+      // 新版 App 用原生 WKDownload 直接落盘（支持大文件），这里让开。
+      if (window.__DSHM_NATIVE_DL__) return;
       try {
         const path = ev.composedPath ? ev.composedPath() : [];
         let anchor = null;
@@ -523,6 +525,7 @@
     // 2) window.open 拦截
     const _open = window.open;
     window.open = function (url) {
+      if (window.__DSHM_NATIVE_DL__) return _open.apply(this, arguments);
       try {
         if (isFileUrl(String(url))) { saveFromUrl(String(url)); return null; }
       } catch (e) {}

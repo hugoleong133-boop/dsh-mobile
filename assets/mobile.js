@@ -532,26 +532,36 @@ window.__DSHM_JS_V = 'rb-20261206-1';
 
     // —— 捕获阶段拦截，抢在 DSH 的卡片点击之前 ——
     const hitBtn = (e) => {
-      const t = e.target;
+      try {
+        const path = e.composedPath ? e.composedPath() : [];
+        for (const n of path) {
+          if (n && n.getAttribute && n.getAttribute('data-dshm-carddl')) return n;
+        }
+      } catch (x) {}
+      let t = e.target;
+      if (t && t.nodeType === 3) t = t.parentElement;
       return t && t.closest ? t.closest(BTN) : null;
     };
-    // 注意：这里只阻止冒泡，**不能 preventDefault**。
-    // WebKit 里在 pointerdown/touchstart 上 preventDefault 会把后续 click 一并取消，
-    // 导致我们的 click 处理器永远收不到事件（之前"点了没反应"就是这个原因）。
-    // 注意挂在 window 的捕获阶段：window → document → … → target。
-    // DSH 把打开查看器的回调挂在 document 捕获，只有 window 捕获才能抢在它前面。
-    ['pointerdown', 'touchstart', 'pointerup', 'touchend'].forEach((type) => {
-      window.addEventListener(type, (e) => {
-        const b = hitBtn(e);
-        if (b) { e.stopPropagation(); e.stopImmediatePropagation(); }
-      }, { capture: true, passive: true });
-    });
-    window.addEventListener('click', (e) => {
+    // 关键：在 pointerdown / touchstart 阶段就直接执行下载，并 preventDefault。
+    // preventDefault 会取消后续 click —— 而那正是 DSH 打开查看器的触发点，
+    // 所以这样既不会跳查看器，也不需要再等 click。
+    const trigger = (e) => {
       const b = hitBtn(e);
       if (!b) return;
       e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      report({ type: 'btnhit', name: b.getAttribute('data-name') || '', ts: Date.now() });
+      if (Date.now() - (b.__lastTap || 0) < 900) return;
+      b.__lastTap = Date.now();
       runDownload(b);
-    }, true);
+    };
+    window.addEventListener('pointerdown', trigger, { capture: true, passive: false });
+    window.addEventListener('touchstart', trigger, { capture: true, passive: false });
+    ['pointerup', 'touchend', 'click'].forEach((type) => {
+      window.addEventListener(type, (e) => {
+        if (!hitBtn(e)) return;
+        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      }, { capture: true, passive: false });
+    });
 
     const add = (card, name) => {
       if (card.querySelector(BTN)) return;
@@ -750,7 +760,7 @@ window.__DSHM_JS_V = 'rb-20261206-1';
         credentials: 'same-origin',
       }).catch(() => {});
     };
-    setInterval(tick, 1500);
+    setInterval(tick, 5000);
   })();
   // ---------------------------------------------------------------- 布局探针
   const describe = (el) => {

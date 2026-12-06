@@ -756,6 +756,18 @@ window.__DSHM_JS_V = 'rb-20261206-2';
         if (r.width < innerWidth * 0.5 || r.height < 40) { btn.style.display = 'none'; return; }
         if (r.bottom > composerTop() - 8) { btn.style.display = 'none'; return; }
         btn.style.display = '';
+        try {
+          const others = card.querySelectorAll('button:not([data-dshm-carddl])');
+          const wps = others.length >= 2 ? others[others.length - 2] : (others.length ? others[0] : null);
+          if (wps) {
+            const wr = wps.getBoundingClientRect();
+            if (wr.width > 0) {
+              const rightPx = Math.max(4, Math.round(r.right - wr.left + 8));
+              const cur = parseFloat(btn.style.right || '0');
+              if (!isFinite(cur) || Math.abs(cur - rightPx) > 1) btn.style.right = rightPx + 'px';
+            }
+          }
+        } catch (e) {}
       };
 
       report({ type: 'cardbtn', action: 'add', name, mode: btn.getAttribute('data-mode') || '?', href: location.href, ts: Date.now() });

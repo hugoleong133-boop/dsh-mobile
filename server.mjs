@@ -652,7 +652,10 @@ code{background:#26262b;padding:1px 6px;border-radius:5px;font-size:12px}
 
 // ---------------------------------------------------------------- HTML injection
 
-function injectHead(html) {
+function injectHead(html, ua) {
+  const isAndroid = /DSHMobileAndroid/i.test(ua || '');
+  const cssFile = isAndroid ? '/__m/mobile-android.css' : '/__m/mobile.css';
+  const jsFile = isAndroid ? '/__m/mobile-android.js' : '/__m/mobile.js';
   const extras = [
     '<meta name="apple-mobile-web-app-capable" content="yes">',
     '<meta name="mobile-web-app-capable" content="yes">',
@@ -660,8 +663,8 @@ function injectHead(html) {
     '<meta name="apple-mobile-web-app-title" content="DSH">',
     '<meta name="format-detection" content="telephone=no">',
     '<link rel="apple-touch-icon" href="/__m/icon-180.png">',
-    '<link rel="stylesheet" href="/__m/mobile.css?v=' + Date.now() + '">',
-    '<script src="/__m/mobile.js?v=' + Date.now() + '" defer></script>',
+    '<link rel="stylesheet" href="' + cssFile + '?v=' + Date.now() + '">',
+    '<script src="' + jsFile + '?v=' + Date.now() + '" defer></script>',
   ].join('');
 
   const viewport = '<meta name="viewport" content="width=device-width, initial-scale=1, '
@@ -738,7 +741,7 @@ function handleProxy(req, res, attempt = 1) {
         return;
       }
       let html = decoded.toString('utf8');
-      html = injectHead(html);
+      html = injectHead(html, req.headers['user-agent'] || '');
       const packed = encodeBody(Buffer.from(html, 'utf8'), req.headers['accept-encoding']);
       const body = packed.body;
       const headers = { ...upRes.headers };

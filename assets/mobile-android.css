@@ -1,0 +1,9 @@
+/* DSH Mobile - Android 专用（只做最小干预，不改布局） */
+
+/* 隐藏 DSH 自带的下载按钮（点开是查看器，不是保存到手机） */
+button[aria-label*="下载"],
+button[title*="下载"],
+button[aria-label*="ownload"],
+button[title*="ownload"] {
+  display: none !important;
+}

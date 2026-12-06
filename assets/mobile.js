@@ -493,8 +493,20 @@ window.__DSHM_JS_V = 'rb-20261206-1';
       let url = findApiUrl(name);
       if (!url) {
         const p0 = btn.getAttribute('data-path') || pathFor(name);
-        if (!p0) { alert('没找到「' + name + '」的文件地址'); return; }
-        url = new URL('/api/file?path=' + encodeURIComponent(p0), location.href).href;
+        if (p0) {
+          url = new URL('/api/file?path=' + encodeURIComponent(p0), location.href).href;
+        } else {
+          // 页面里取不到：让电脑端按文件名搜真实路径
+          try {
+            const r = await fetch('/__m/find?name=' + encodeURIComponent(name), { credentials: 'include' });
+            const j = await r.json();
+            const hit = j && j.results && j.results[0];
+            if (hit && hit.path) {
+              url = new URL('/api/file?path=' + encodeURIComponent(hit.path), location.href).href;
+            }
+          } catch (e) {}
+          if (!url) { report({ type: 'cardbtnerr', name, reason: 'no-url', ts: Date.now() }); alert('没找到「' + name + '」的文件地址'); return; }
+        }
       }
       report({ type: 'cardbtnurl', name, url: url.slice(0, 300), ts: Date.now() });
       const prev = btn.textContent;

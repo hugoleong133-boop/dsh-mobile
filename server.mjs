@@ -880,6 +880,60 @@ function handle(req, res) {
     return !!(k && STATE.pin && safeEqual(String(k), String(STATE.pin)));
   }
 
+  // 按文件名在常见目录里搜真实路径（供页面在 DOM 里取不到地址时兜底）
+  const FIND_ROOTS = (() => {
+    const env = process.env.DSHM_FIND_ROOT;
+    if (env) return env.split(';').map((x) => x.trim()).filter(Boolean).map((x) => path.resolve(x));
+    return ['D:' + path.sep + 'Ai' + path.sep + 'DSH' + path.sep + '腳本',
+            'D:' + path.sep + 'Ai' + path.sep + 'DSH', 'D:' + path.sep + 'Data',
+            'C:' + path.sep + 'Users' + path.sep + '14299' + path.sep + 'Downloads'].map((x) => path.resolve(x));
+  })();
+
+  if (pathname === '/__m/find') {
+    if (!authedOrPin(req, url)) {
+      res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('pair first\n');
+      return;
+    }
+    const name = (url.searchParams.get('name') || '').trim();
+    if (!name) {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+      res.end('{"ok":false,"error":"name required"}');
+      return;
+    }
+    const want = name.toLowerCase();
+    const skip = new Set(['node_modules', '.git', '$Recycle.Bin', 'System Volume Information',
+      'Windows', 'Program Files', 'Program Files (x86)', 'AppData', '.cache', 'dist', 'build']);
+    const found = [];
+    const deadline = Date.now() + 4000;
+    // 逐层（BFS）：先扫根目录的直接文件，再下一层，保证工作目录里的文件很快命中
+    let queue = FIND_ROOTS.map((r) => ({ dir: r, depth: 0 }));
+    while (queue.length && Date.now() < deadline && found.length < 10) {
+      const next = [];
+      for (const item of queue) {
+        if (Date.now() > deadline || found.length >= 10) break;
+        if (item.depth > 6) continue;
+        let ents = [];
+        try { ents = readdirSync(item.dir, { withFileTypes: true }); } catch { continue; }
+        for (const e of ents) {
+          if (Date.now() > deadline || found.length >= 10) break;
+          const full = path.join(item.dir, e.name);
+          if (e.isDirectory()) {
+            if (skip.has(e.name) || e.name.startsWith('.')) continue;
+            next.push({ dir: full, depth: item.depth + 1 });
+          } else if (e.name.toLowerCase() === want) {
+            try { const st = statSync(full); found.push({ path: full, size: st.size, mtime: st.mtimeMs }); } catch {}
+          }
+        }
+      }
+      queue = next;
+    }
+    found.sort((a, b) => b.mtime - a.mtime);
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify({ ok: true, name, root: FIND_ROOTS, results: found.slice(0, 5) }));
+    return;
+  }
+
   if (pathname === '/__m/files') {
     if (!authedOrPin(req, url)) {
       res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });

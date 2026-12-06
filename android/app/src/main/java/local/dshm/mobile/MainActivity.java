@@ -248,9 +248,16 @@ public class MainActivity extends Activity {
         funnel.setHint("Funnel，例如 https://xxx.ts.net");
         funnel.setText(ch.optString("funnel", ""));
 
+        final EditText pin = new EditText(this);
+        pin.setHint("PIN（6 位，配对用）");
+        pin.setInputType(InputType.TYPE_CLASS_NUMBER);
+        pin.setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString("pin", ""));
+
+        TextView l0 = new TextView(this); l0.setText("PIN"); l0.setTextColor(Color.GRAY);
         TextView l1 = new TextView(this); l1.setText("局域网"); l1.setTextColor(Color.GRAY);
         TextView l2 = new TextView(this); l2.setText("tailnet"); l2.setTextColor(Color.GRAY);
         TextView l3 = new TextView(this); l3.setText("Funnel"); l3.setTextColor(Color.GRAY);
+        box.addView(l0); box.addView(pin);
         box.addView(l1); box.addView(lan);
         box.addView(l2); box.addView(tailnet);
         box.addView(l3); box.addView(funnel);
@@ -263,6 +270,8 @@ public class MainActivity extends Activity {
                     c.put("tailnet", tailnet.getText().toString().trim());
                     c.put("funnel", funnel.getText().toString().trim());
                     t.put("channels", c);
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putString("pin", pin.getText().toString().trim()).apply();
                     saveTargets();
                     refreshList();
                 } catch (Exception ignored) {}

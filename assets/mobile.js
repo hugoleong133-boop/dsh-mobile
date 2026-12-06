@@ -654,7 +654,8 @@
       // 之前给所有 a[href] 都加按钮，导致满屏 ⤓，已去掉。
       document.querySelectorAll('button[data-dshm-linkbtn]').forEach((b) => b.remove());
       document.querySelectorAll('img').forEach(addImgBtn);
-      document.querySelectorAll('a[href*="/api/file"]').forEach(addFileLinkBtn);
+      // 清理历史遗留的「链接按钮」，避免和卡片按钮重复
+      document.querySelectorAll('button[data-dshm-filebtn]').forEach((b) => b.remove());
     };
 
     let tmr = null;
@@ -753,6 +754,10 @@
     };
 
     const ensureBtn = () => {
+      // 查看器里的按钮已停用：改为只保留文件卡片上的那一个，避免重复
+      const oldV = document.getElementById('dshm-viewer-dl');
+      if (oldV) oldV.remove();
+      return;
       const existing = document.getElementById('dshm-viewer-dl');
       const hit = findHeaderEl();
       if (!hit) { if (existing) existing.remove(); return; }
@@ -863,7 +868,9 @@
     };
 
     const addCardBtn = (card, name, pathText) => {
-      if (!card || card.getAttribute('data-dshm-card')) return;
+      if (!card) return;
+      if (card.querySelector('button[data-dshm-cardbtn]')) return;
+      card.setAttribute('data-dshm-card', '1');
       card.setAttribute('data-dshm-card', '1');
       try { const cs = getComputedStyle(card); if (cs.position === 'static') card.style.position = 'relative'; } catch (e) {}
 
@@ -890,6 +897,7 @@
         } catch (err) { try { location.href = url; } catch (x) {} }
       }, true);
       btn.setAttribute('data-path', pathText || '');
+      btn.setAttribute('data-dshm-cardbtn', '1');
       card.appendChild(btn);
     };
 

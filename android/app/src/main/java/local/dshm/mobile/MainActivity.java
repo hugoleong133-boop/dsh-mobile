@@ -27,12 +27,10 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -55,8 +53,6 @@ public class MainActivity extends Activity {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private LinearLayout home;
-    private ListView listView;
-    private ArrayAdapter<String> adapter;
     private final List<JSONObject> targets = new ArrayList<>();
     private WebView web;
     private TextView latencyPill;
@@ -109,100 +105,117 @@ public class MainActivity extends Activity {
         return null;
     }
 
-    // ================= 首页（目标列表） =================
+    // ================= 首页（三通道卡片，仿 iOS） =================
     private void showHome() {
         pinging = false;
         web = null;
-        home = new LinearLayout(this);
-        home.setOrientation(LinearLayout.VERTICAL);
+        loadTargets();
+        if (targets.isEmpty()) {
+            try {
+                JSONObject t = new JSONObject();
+                t.put("id", "dsh");
+                t.put("name", "DSH");
+                t.put("channels", new JSONObject());
+                targets.add(t);
+                saveTargets();
+            } catch (Exception ignored) {}
+        }
+        final JSONObject target = targets.get(0);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.parseColor("#0E0E12"));
         int pad = dp(18);
-        home.setPadding(pad, dp(28), pad, pad);
-        home.setBackgroundColor(Color.parseColor("#0E0E12"));
+        root.setPadding(pad, dp(26), pad, pad);
+
+        // 顶部：返回（关闭）/标题
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView back = new TextView(this);
+        back.setText("‹ 返回");
+        back.setTextColor(Color.parseColor("#4C9BFF"));
+        back.setTextSize(17);
+        back.setPadding(0, dp(4), 0, dp(4));
+        back.setOnClickListener(v -> finish());
+        top.addView(back, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView gear = new TextView(this);
+        gear.setText("⚙");
+        gear.setTextSize(24);
+        gear.setTextColor(Color.WHITE);
+        gear.setPadding(dp(8), dp(2), dp(8), dp(2));
+        gear.setOnClickListener(v -> editChannels(target));
+        top.addView(gear);
+        root.addView(top);
 
         TextView title = new TextView(this);
-        title.setText("DSH Mobile");
-        title.setTextSize(24);
+        title.setText(target.optString("name", "DSH"));
+        title.setTextSize(34);
         title.setTextColor(Color.WHITE);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        home.addView(title);
+        title.setPadding(0, dp(10), 0, dp(18));
+        root.addView(title);
 
+        root.addView(channelCard(target, "lan", "局域网", "📶", "#3B82F6"));
+        root.addView(channelCard(target, "funnel", "Funnel", "🛰", "#8B5CF6"));
+        root.addView(channelCard(target, "tailnet", "tailnet", "🌐", "#22C55E"));
+
+        setContentView(root);
+    }
+
+    private View channelCard(final JSONObject target, final String key, String label, String emoji, String colorHex) {
+        JSONObject ch = target.optJSONObject("channels");
+        String url = ch == null ? "" : ch.optString(key, "").trim();
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(14), dp(14), dp(14), dp(14));
+        card.setBackgroundColor(Color.parseColor("#1B1B21"));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(12);
+        card.setLayoutParams(lp);
+
+        TextView icon = new TextView(this);
+        icon.setText(emoji);
+        icon.setTextSize(22);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackgroundColor(Color.parseColor("#26262E"));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        ilp.rightMargin = dp(12);
+        card.addView(icon, ilp);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView name = new TextView(this);
+        name.setText(label);
+        name.setTextColor(Color.WHITE);
+        name.setTextSize(17);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
         TextView sub = new TextView(this);
-        sub.setText("选择软件 → 选择通道 → 连接");
-        sub.setTextColor(Color.parseColor("#8A8A93"));
+        sub.setText(url.isEmpty() ? "未配置（点此填写）" : url);
+        sub.setTextColor(url.isEmpty() ? Color.parseColor("#FFB86B") : Color.parseColor("#8A8A93"));
         sub.setTextSize(13);
-        sub.setPadding(0, dp(6), 0, dp(14));
-        home.addView(sub);
+        sub.setSingleLine(true);
+        sub.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        texts.addView(name);
+        texts.addView(sub);
+        card.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        listView = new ListView(this);
-        listView.setDividerHeight(dp(10));
-        listView.setDivider(null);
-        listView.setCacheColorHint(Color.TRANSPARENT);
-        adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, new ArrayList<>()) {
-            @Override
-            public View getView(int position, View convertView, ViewGroup parent) {
-                TextView tv = new TextView(MainActivity.this);
-                JSONObject t = targets.get(position);
-                String name = t.optString("name", "未命名");
-                int n = configuredCount(t);
-                tv.setText(name + "\n" + (n > 0 ? ("已配置 " + n + " 个通道") : "未配置通道"));
-                tv.setTextColor(Color.WHITE);
-                tv.setTextSize(16);
-                tv.setPadding(dp(16), dp(14), dp(16), dp(14));
-                tv.setBackgroundColor(Color.parseColor("#1B1B21"));
-                return tv;
-            }
-        };
-        listView.setAdapter(adapter);
-        listView.setOnItemClickListener((p, v, pos, id) -> chooseChannel(targets.get(pos)));
-        listView.setOnItemLongClickListener((p, v, pos, id) -> { editTargetMenu(targets.get(pos)); return true; });
-        home.addView(listView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        TextView arrow = new TextView(this);
+        arrow.setText("›");
+        arrow.setTextSize(24);
+        arrow.setTextColor(Color.parseColor("#6B6B76"));
+        card.addView(arrow);
 
-        Button add = new Button(this);
-        add.setText("＋ 添加软件");
-        add.setOnClickListener(v -> addTargetDialog());
-        home.addView(add);
-
-        setContentView(home);
-        refreshList();
-    }
-
-    private int configuredCount(JSONObject t) {
-        JSONObject ch = t.optJSONObject("channels");
-        if (ch == null) return 0;
-        int n = 0;
-        for (String k : new String[]{"lan", "funnel", "tailnet"}) {
-            if (!ch.optString(k, "").trim().isEmpty()) n++;
-        }
-        return n;
-    }
-
-    private void refreshList() {
-        if (adapter == null) return;
-        adapter.clear();
-        for (int i = 0; i < targets.size(); i++) adapter.add("");
-        adapter.notifyDataSetChanged();
-    }
-
-    private void addTargetDialog() {
-        EditText et = new EditText(this);
-        et.setHint("名称，例如 DSH");
-        new AlertDialog.Builder(this)
-            .setTitle("添加软件")
-            .setView(et)
-            .setPositiveButton("添加", (d, w) -> {
-                try {
-                    JSONObject t = new JSONObject();
-                    t.put("id", UUID.randomUUID().toString());
-                    String name = et.getText().toString().trim();
-                    t.put("name", name.isEmpty() ? "DSH" : name);
-                    t.put("channels", new JSONObject());
-                    targets.add(t);
-                    saveTargets();
-                    refreshList();
-                } catch (Exception ignored) {}
-            })
-            .setNegativeButton("取消", null)
-            .show();
+        card.setOnClickListener(v -> {
+            String u = "";
+            JSONObject c = target.optJSONObject("channels");
+            if (c != null) u = c.optString(key, "").trim();
+            if (u.isEmpty()) { editChannels(target); return; }
+            connect(label, u);
+        });
+        return card;
     }
 
     private void editTargetMenu(JSONObject t) {
@@ -215,7 +228,7 @@ public class MainActivity extends Activity {
                 else {
                     targets.remove(t);
                     saveTargets();
-                    refreshList();
+                    showHome();
                 }
             }).show();
     }
@@ -225,7 +238,7 @@ public class MainActivity extends Activity {
         et.setText(t.optString("name", ""));
         new AlertDialog.Builder(this).setTitle("重命名").setView(et)
             .setPositiveButton("保存", (d, w) -> {
-                try { t.put("name", et.getText().toString().trim()); saveTargets(); refreshList(); } catch (Exception ignored) {}
+                try { t.put("name", et.getText().toString().trim()); saveTargets(); showHome(); } catch (Exception ignored) {}
             }).setNegativeButton("取消", null).show();
     }
 
@@ -273,7 +286,7 @@ public class MainActivity extends Activity {
                     getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                         .putString("pin", pin.getText().toString().trim()).apply();
                     saveTargets();
-                    refreshList();
+                    showHome();
                 } catch (Exception ignored) {}
             })
             .setNegativeButton("取消", null)

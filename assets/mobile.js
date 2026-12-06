@@ -728,36 +728,60 @@
       return '';
     };
 
+    const findHeaderEl = () => {
+      const all = document.querySelectorAll('div,span,p,h1,h2,h3,a');
+      for (const el of all) {
+        if (!el.textContent || el.children.length > 2) continue;
+        const t = el.textContent.trim();
+        if (t.length > 260) continue;
+        const m = PATH_RE.exec(t);
+        if (!m) continue;
+        const r = el.getBoundingClientRect();
+        if (r.top >= 0 && r.top < 170 && r.height > 0 && r.height < 90) return { el, path: m[0], rect: r };
+      }
+      return null;
+    };
+
     const ensureBtn = () => {
       const existing = document.getElementById('dshm-viewer-dl');
-      const pathText = findHeaderPath();
-      if (!pathText) { if (existing) existing.remove(); return; }
-      if (existing) { existing.setAttribute('data-path', pathText); return; }
+      const hit = findHeaderEl();
+      if (!hit) { if (existing) existing.remove(); return; }
+      if (existing) { existing.setAttribute('data-path', hit.path); return; }
 
       const btn = document.createElement('button');
       btn.id = 'dshm-viewer-dl';
       btn.type = 'button';
-      btn.setAttribute('data-path', pathText);
-      btn.textContent = '⤓ 下载到手机';
-      btn.style.cssText = 'position:fixed;right:12px;bottom:calc(env(safe-area-inset-bottom, 0px) + 96px);'
-        + 'z-index:2147483000;padding:10px 16px;border-radius:12px;border:1px solid rgba(255,255,255,.22);'
-        + 'background:rgba(18,20,26,.92);color:#fff;font-size:14px;font-weight:500;'
-        + 'box-shadow:0 4px 14px rgba(0,0,0,.45);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)';
-      btn.addEventListener('click', (e) => {
-        e.preventDefault(); e.stopPropagation();
-        const p0 = btn.getAttribute('data-path') || '';
-        if (!p0) return;
-        const url = new URL('/api/file?path=' + encodeURIComponent(p0), location.href).href;
-        try {
-          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.dshmDownload) {
-            window.webkit.messageHandlers.dshmDownload.postMessage({ url });
-          } else if (typeof window.__dshmSaveUrl === 'function') {
-            window.__dshmSaveUrl(url);
-          }
-        } catch (err) {}
-      }, true);
+      btn.setAttribute('data-path', hit.path);
+      btn.textContent = '⤓';
+      btn.title = '下载到手机';
+      // 默认样式：像工具条上的小图标
+      btn.style.cssText = 'flex:0 0 auto;width:34px;height:34px;margin-left:6px;border-radius:8px;'
+        + 'border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#e8ece8;'
+        + 'font-size:17px;line-height:32px;text-align:center;padding:0';
+
+      // 尝试插进顶部工具栏：以路径文字为锚，往右找同一行的容器
+      try {
+        const y = Math.max(10, hit.rect.top + hit.rect.height / 2);
+        const rightEl = document.elementFromPoint(window.innerWidth - 24, y);
+        let row = rightEl;
+        for (let i = 0; i < 4 && row; i++) {
+          const rr = row.getBoundingClientRect();
+          if (rr.height >= 28 && rr.height <= 96 && rr.width >= 240) break;
+          row = row.parentElement;
+        }
+        if (row && row.appendChild) {
+          row.appendChild(btn);
+          return;
+        }
+      } catch (e) {}
+
+      // 兜底：贴在路径同一高度、右侧
+      btn.style.position = 'fixed';
+      btn.style.right = '10px';
+      btn.style.top = Math.max(8, hit.rect.top) + 'px';
+      btn.style.zIndex = '2147483000';
       document.body.appendChild(btn);
-    };
+    };;
 
     let t = null;
     const schedule = () => { if (t) return; t = setTimeout(() => { t = null; try { ensureBtn(); } catch (e) {} }, 250); };

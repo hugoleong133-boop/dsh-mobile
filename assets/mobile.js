@@ -783,8 +783,17 @@
 
       // 兜底：贴在路径同一高度、右侧
       btn.style.position = 'fixed';
-      btn.style.left = Math.min(window.innerWidth - 44, hit.rect.right + 10) + 'px';
-      btn.style.top = Math.max(6, hit.rect.top) + 'px';
+      // 用 Range 量「路径文字本身」的包围盒，而不是整个容器，
+      // 否则容器常常是整行宽，按钮会被推到最右边。
+      let tr = hit.rect;
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(hit.el);
+        const b = range.getBoundingClientRect();
+        if (b && b.width > 0 && b.height > 0) tr = b;
+      } catch (e) {}
+      btn.style.left = Math.min(window.innerWidth - 44, tr.right + 10) + 'px';
+      btn.style.top = Math.max(6, tr.top + (tr.height - 30) / 2) + 'px';
       btn.style.width = '30px';
       btn.style.height = '30px';
       btn.style.lineHeight = '28px';

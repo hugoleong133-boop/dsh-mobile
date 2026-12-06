@@ -559,12 +559,22 @@ window.__DSHM_JS_V = 'rb-20261206-1';
       btn.setAttribute('data-name', name);
       btn.textContent = '⤓';
       btn.title = '保存到手机';
-      btn.style.cssText = 'position:absolute;right:96px;top:50%;transform:translateY(-50%);'
-        + 'width:36px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,.25);'
-        + 'background:rgba(255,255,255,.10);color:#e8ece8;font-size:18px;line-height:34px;'
-        + 'text-align:center;padding:0;z-index:50';
-      try { const cs = getComputedStyle(card); if (cs.position === 'static') card.style.position = 'relative'; } catch (e) {}
-      card.appendChild(btn);
+      btn.style.cssText = 'flex:0 0 auto;width:36px;height:36px;border-radius:10px;'
+        + 'border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.10);color:#e8ece8;'
+        + 'font-size:18px;line-height:34px;text-align:center;padding:0;margin-right:8px';
+      // 优先插进卡片里已有的按钮行（WPS 按钮那一行），跟随正常布局滚动，不会漂浮
+      let row = null;
+      try {
+        const btns = card.querySelectorAll('button');
+        if (btns.length) row = btns[btns.length - 1].parentElement;
+      } catch (e) {}
+      if (row) {
+        row.insertBefore(btn, row.firstChild);
+      } else {
+        // 兜底：正常流塞进卡片末尾
+        try { card.style.display = 'flex'; card.style.alignItems = 'center'; } catch (e) {}
+        card.appendChild(btn);
+      }
       report({ type: 'cardbtn', action: 'add', name, href: location.href, ts: Date.now() });
     };
 
@@ -611,7 +621,7 @@ window.__DSHM_JS_V = 'rb-20261206-1';
     let tmr = null;
     const schedule = () => { if (tmr) return; tmr = setTimeout(() => { tmr = null; try { scan(); } catch (e) {} }, 300); };
     window.addEventListener('resize', schedule, { passive: true });
-    setInterval(scan, 1500);
+    setInterval(() => { if (!document.hidden) scan(); }, 2500);
     try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
     scan();
   })();
@@ -652,7 +662,7 @@ window.__DSHM_JS_V = 'rb-20261206-1';
       return hit ? hit.path : '';
     };
 
-    setInterval(harvest, 1500);
+    setInterval(() => { if (!document.hidden) harvest(); }, 4000);
     harvest();
   })();
 

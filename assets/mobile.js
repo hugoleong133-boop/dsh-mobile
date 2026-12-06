@@ -767,7 +767,9 @@
       btn.style.height = '30px';
       btn.style.lineHeight = '28px';
       btn.style.fontSize = '16px';
-      btn.style.zIndex = '2147483000';
+      btn.style.zIndex = '2147483600';
+      btn.style.pointerEvents = 'auto';
+      btn.style.touchAction = 'manipulation';
       btn.style.background = 'rgba(255,255,255,.10)';
       btn.style.borderColor = 'rgba(255,255,255,.22)';
       document.body.appendChild(btn);

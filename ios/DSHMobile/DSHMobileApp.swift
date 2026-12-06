@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import WebKit
 
 /// 应用入口。DSH Mobile 是个 WKWebView 壳：
 /// 真正的程序跑在电脑上，这里只负责「选软件 → 选通道 → 显示延迟」。
@@ -8,6 +9,12 @@ struct DSHMobileApp: App {
     @StateObject private var store = EndpointStore()
 
     init() {
+        // 每次启动清掉 WebView 的「内存缓存 + 磁盘缓存」。
+        // 原因：手机端一直命中缓存的旧 /__m/mobile.js，导致页面脚本更新不生效。
+        // 只清缓存类数据，不动 Cookie / localStorage —— 不会掉登录、不会丢配对。
+        let cacheTypes: Set<String> = [WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeDiskCache]
+        WKWebsiteDataStore.default().removeData(ofTypes: cacheTypes, modifiedSince: .distantPast) {}
+
         AudioSessionManager.shared.start()
     }
 

@@ -557,8 +557,18 @@
     const addImgBtn = (img) => {
       if (!img || img.getAttribute(mark)) return;
       const src = img.currentSrc || img.src || '';
-      if (!isFileUrl(src)) return;
+      // 图片在 DSH 里多是 blob: 地址（预览时 createObjectURL 出来），
+      // 也可能是 data: 内联。两种都要能保存，不能只认 /api/file。
+      const isBlob = /^blob:/i.test(src);
+      const isData = /^data:image\//i.test(src);
+      if (!(isFileUrl(src) || isBlob || isData)) return;
       img.setAttribute(mark, '1');
+      let imgName = 'image.png';
+      const m = /^data:image\/([a-z0-9.+-]+)/i.exec(src);
+      if (m) {
+        const ext = m[1].toLowerCase().replace('jpeg', 'jpg').replace('svg+xml', 'svg');
+        imgName = 'image.' + ext;
+      }
       const par = img.parentElement;
       if (!par) return;
       try {
@@ -572,7 +582,7 @@
       btn.style.cssText = 'position:absolute;top:6px;right:6px;z-index:2147482000;width:30px;height:30px;'
         + 'border-radius:50%;border:none;background:rgba(0,0,0,.62);color:#fff;font-size:17px;line-height:30px;'
         + 'text-align:center;padding:0;box-shadow:0 1px 4px rgba(0,0,0,.4)';
-      btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); save(src); }, true);
+      btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); save(src, imgName); }, true);
       par.appendChild(btn);
     };
 

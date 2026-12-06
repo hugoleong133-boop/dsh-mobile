@@ -758,9 +758,28 @@
       if (!hit) { if (existing) existing.remove(); return; }
       // 已有按钮时也要重新定位（SPA 路由切换、横竖屏变化都会换位置）
       const place = (el, rect) => {
-        // 固定在工具栏那一排：warning/刷新/WPS 图标左侧的空位
-        el.style.left = '';
-        el.style.right = '150px';
+        // 找这一行里最靠左的那个工具栏图标（⚠），把下载按钮放到它左边
+        let leftMost = 0;
+        try {
+          const cands = document.querySelectorAll('svg, button, [role="button"], [role="switch"]');
+          const xs = [];
+          for (const c of cands) {
+            if (c === el) continue;
+            const r0 = c.getBoundingClientRect();
+            if (r0.width < 8 || r0.height < 8) continue;
+            if (r0.top < rect.top - 14 || r0.top > rect.bottom + 20) continue;
+            if (r0.left < window.innerWidth * 0.45) continue;   // 只看右半边的图标
+            xs.push(r0.left);
+          }
+          if (xs.length) leftMost = Math.min.apply(null, xs);
+        } catch (e) {}
+        el.style.right = '';
+        if (leftMost > 0) {
+          el.style.left = Math.max(8, leftMost - 40) + 'px';
+        } else {
+          el.style.left = '';
+          el.style.right = '210px';
+        }
         el.style.top = Math.max(6, rect.top + (rect.height - 30) / 2) + 'px';
       };
 
@@ -805,8 +824,7 @@
 
       // 兜底：贴在路径同一高度、右侧
       btn.style.position = 'fixed';
-      btn.style.right = '150px';
-      btn.style.top = Math.max(6, hit.rect.top + (hit.rect.height - 30) / 2) + 'px';
+      place(btn, hit.rect);
       btn.style.width = '30px';
       btn.style.height = '30px';
       btn.style.lineHeight = '28px';

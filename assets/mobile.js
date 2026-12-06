@@ -568,6 +568,11 @@ window.__DSHM_JS_V = 'rb-20261206-1';
       report({ type: 'cardbtn', action: 'add', name, href: location.href, ts: Date.now() });
     };
 
+    // 清理旧版遗留按钮（v2 的 fixed 按钮会跟着滚动乱飞）
+    try {
+      document.querySelectorAll('button[data-dshm-cardbtn], button[data-dshm-cardbtn2]').forEach((b) => b.remove());
+    } catch (e) {}
+
     const scan = () => {
       // 只在「聊天页」生效：聊天页底部输入框可见；文件查看器里输入框不可见。
       const composer = document.querySelector('textarea, div[contenteditable="true"]');

@@ -53,6 +53,20 @@ try {
     Enable-ScheduledTask -TaskName 'dsh-mobile' -ErrorAction SilentlyContinue | Out-Null
     Log "已启用 dsh-mobile"
 
+    # 4.5) 结束占用 8765 的旧进程（否则新任务起来后发现端口被占，直接退出，新代码永远不生效）
+    try {
+        & schtasks /End /TN "dsh-guardian" *>&1 | ForEach-Object { Log "  $_" }
+        Start-Sleep -Seconds 2
+        $conns = Get-NetTCPConnection -State Listen -LocalPort 8765 -ErrorAction SilentlyContinue
+        foreach ($c in $conns) {
+            try {
+                Log "  结束占用 8765 的进程 PID=$($c.OwningProcess)"
+                Stop-Process -Id $c.OwningProcess -Force -ErrorAction Stop
+            } catch { Log "  结束失败: $($_.Exception.Message)" }
+        }
+        Start-Sleep -Seconds 2
+    } catch { Log "结束旧进程阶段异常: $($_.Exception.Message)" }
+
     # 5) 启动守护
     & schtasks /Run /TN "dsh-guardian" *>&1 | ForEach-Object { Log "  $_" }
 

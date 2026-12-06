@@ -411,6 +411,142 @@ window.__DSHM_JS_V = 'rb-20261206-1';
     schedule();
   })();
 
+  // ---------------------------------------------------------------- 文件卡片下载按钮 v3
+  //
+  // 目标（按用户要求）：
+  //   · 只在「聊天里的文件卡片」内部出现一个 ⤓（嵌在卡片里，绝对定位，不随滚动漂移）
+  //   · 点击 → 直接弹系统分享面板保存到手机
+  //   · 绝不跳转文件查看器
+  //
+  // 实现要点：
+  //   1) 按钮 absolute 塞进卡片内部 → 不移动
+  //   2) document 捕获阶段拦截 pointerdown/touchstart/click，
+  //      命中按钮就 stopImmediatePropagation → DSH 的卡片点击拿不到事件
+  //   3) 下载通道：原生 dshmDownload → 否则 fetch+base64 → dshmSave；失败只 alert，不导航
+  //   4) 卡片判定：必须含图标(svg/img)、高 56~190、含「文档/文件…」、不含盘符路径；每卡最多一个
+  (() => {
+    const FILE_RE = /^[^\n\r\/:*?"<>|]{1,120}\.(docx|doc|xlsx|xls|pptx|ppt|pdf|zip|rar|7z|tar\.gz|md|txt|csv|json|mp4|mov|mp3|wav)$/i;
+    const BTN = 'button[data-dshm-carddl]';
+
+    const b64 = (buf) => {
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      const CH = 0x8000;
+      for (let i = 0; i < bytes.length; i += CH) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+      return btoa(bin);
+    };
+
+    const pathFor = (name) => {
+      try {
+        const text = document.body ? document.body.innerText : '';
+        const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const re = new RegExp('([A-Za-z]:\\\\[^\\n\\r]*?' + esc + ')', 'i');
+        const m = re.exec(text || '');
+        return m ? m[1].trim() : '';
+      } catch (e) { return ''; }
+    };
+
+    const report = (payload) => {
+      try {
+        fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload), credentials: 'same-origin' }).catch(() => {});
+      } catch (e) {}
+    };
+
+    const runDownload = async (btn) => {
+      const name = btn.getAttribute('data-name') || '';
+      const p0 = btn.getAttribute('data-path') || pathFor(name);
+      if (!p0) { alert('没找到「' + name + '」的完整路径'); return; }
+      const url = new URL('/api/file?path=' + encodeURIComponent(p0), location.href).href;
+      const prev = btn.textContent;
+      btn.textContent = '…';
+      try {
+        const h = window.webkit && window.webkit.messageHandlers;
+        if (window.__DSHM_NATIVE_DL__ && h && h.dshmDownload) {
+          h.dshmDownload.postMessage({ url });
+        } else if (h && h.dshmSave) {
+          const res = await fetch(url, { credentials: 'include' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          h.dshmSave.postMessage({ name, data: b64(await res.arrayBuffer()) });
+        } else {
+          throw new Error('App 未提供保存通道');
+        }
+      } catch (err) {
+        alert('下载失败：' + (err && err.message ? err.message : err));
+      } finally {
+        setTimeout(() => { try { btn.textContent = prev; } catch (x) {} }, 900);
+      }
+    };
+
+    // —— 捕获阶段拦截，抢在 DSH 的卡片点击之前 ——
+    const hitBtn = (e) => {
+      const t = e.target;
+      return t && t.closest ? t.closest(BTN) : null;
+    };
+    ['pointerdown', 'touchstart'].forEach((type) => {
+      document.addEventListener(type, (e) => {
+        const b = hitBtn(e);
+        if (b) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }
+      }, { capture: true, passive: false });
+    });
+    document.addEventListener('click', (e) => {
+      const b = hitBtn(e);
+      if (!b) return;
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      runDownload(b);
+    }, true);
+
+    const add = (card, name) => {
+      if (card.querySelector(BTN)) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute('data-dshm-carddl', '1');
+      btn.setAttribute('data-name', name);
+      btn.textContent = '⤓';
+      btn.title = '保存到手机';
+      btn.style.cssText = 'position:absolute;right:96px;top:50%;transform:translateY(-50%);'
+        + 'width:36px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,.25);'
+        + 'background:rgba(255,255,255,.10);color:#e8ece8;font-size:18px;line-height:34px;'
+        + 'text-align:center;padding:0;z-index:50';
+      try { const cs = getComputedStyle(card); if (cs.position === 'static') card.style.position = 'relative'; } catch (e) {}
+      card.appendChild(btn);
+      report({ type: 'cardbtn', action: 'add', name, href: location.href, ts: Date.now() });
+    };
+
+    const scan = () => {
+      let added = 0;
+      const els = document.querySelectorAll('div,span,p,a,strong,b');
+      for (const el of els) {
+        if (el.children.length !== 0) continue;
+        const name = (el.textContent || '').trim();
+        if (!FILE_RE.test(name)) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 40 || r.height < 10) continue;
+        let card = el.parentElement;
+        for (let i = 0; i < 6 && card && card !== document.body; i++) {
+          const cr = card.getBoundingClientRect();
+          if (cr.width > window.innerWidth * 0.6 && cr.height >= 56 && cr.height <= 190) {
+            const ct = card.textContent || '';
+            if (/[A-Za-z]:[\\/]/.test(ct)) break;                       // 查看器标题栏
+            if (!/(文档|文件|表格|演示文稿|压缩包|来自电脑|Word|PDF|Excel|PPT)/.test(ct)) break;
+            if (!card.querySelector('svg,img')) break;                   // 必须有图标，排除纯文字行
+            if (card.querySelector(BTN)) break;                          // 每卡一个
+            add(card, name); added++;
+            break;
+          }
+          card = card.parentElement;
+        }
+      }
+    };
+
+    let tmr = null;
+    const schedule = () => { if (tmr) return; tmr = setTimeout(() => { tmr = null; try { scan(); } catch (e) {} }, 300); };
+    window.addEventListener('resize', schedule, { passive: true });
+    setInterval(scan, 1500);
+    try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
+    scan();
+  })();
+
   // ---------------------------------------------------------------- 录音结束通知
   //
   // 原生侧只有在网页真正请求麦克风时才把音频会话切到 playAndRecord，

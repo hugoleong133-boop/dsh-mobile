@@ -583,6 +583,80 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       } catch (x) {}
     }, { capture: true, passive: true });
 
+    // ---- 方案A 辅助：找卡片的「外层按钮行」，以及判断按钮该不该显示 ----
+    const pickRow = (card) => {
+      try {
+        const cr = card.getBoundingClientRect();
+        if (cr.width < 40) return null;
+        const cands = [];
+        const walk = (el, depth) => {
+          if (!el || depth > 3) return;
+          for (const ch of el.children) {
+            const r = ch.getBoundingClientRect();
+            const cs = getComputedStyle(ch);
+            const isFlex = cs.display.indexOf('flex') >= 0;
+            if (isFlex && r.width >= cr.width * 0.85 && r.height >= 30 && r.height <= 190) {
+              cands.push({ el: ch, area: r.width * r.height });
+            }
+            walk(ch, depth + 1);
+          }
+        };
+        walk(card, 0);
+        // 取面积最小（最内层）的那一行，避免选到整页容器
+        cands.sort((a, b) => a.area - b.area);
+        return cands.length ? cands[0].el : null;
+      } catch (e) { return null; }
+    };
+
+    // 文档预览面板是否正盖在聊天上
+    const previewOpen = () => {
+      try {
+        const sel = '[class*="documentPreview"],[class*="document-preview"],[class*="previewPanel"],[class*="preview-panel"],[data-testid*="document-preview"]';
+        const list = document.querySelectorAll(sel);
+        for (const el of list) {
+          const r = el.getBoundingClientRect();
+          const cs = getComputedStyle(el);
+          if (r.width > innerWidth * 0.5 && r.height > innerHeight * 0.5
+              && cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0') return true;
+        }
+      } catch (e) {}
+      return false;
+    };
+
+    const shouldShow = (card) => {
+      try {
+        if (!card || !document.body.contains(card)) return false;
+        const r = card.getBoundingClientRect();
+        if (r.width < 10 || r.bottom <= 0 || r.top >= innerHeight) return false;
+        if (previewOpen()) return false;
+        return true;
+      } catch (e) { return false; }
+    };
+
+    // 兜底B：fixed 按钮用 rAF 每帧跟随
+    let rafOn = false;
+    const startRaf = () => {
+      if (rafOn) return;
+      rafOn = true;
+      const loop = () => {
+        try {
+          document.querySelectorAll(BTN).forEach((b) => {
+            if (b.getAttribute('data-mode') === 'fixed' && b.__card && b.__place) b.__place();
+          });
+        } catch (e) {}
+        requestAnimationFrame(loop);
+      };
+      requestAnimationFrame(loop);
+    };
+
+    const refreshAll = () => {
+      try {
+        document.querySelectorAll(BTN).forEach((b) => {
+          if (b.__card && b.__place) b.__place();
+        });
+      } catch (e) {}
+    };
+
     const add = (card, name) => {
       if (card.querySelector(BTN)) return;
       const btn = document.createElement('button');
@@ -591,14 +665,40 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       btn.setAttribute('data-name', name);
       btn.textContent = '⤓';
       btn.title = '保存到手机';
-      // 直接锚定在卡片自身（强制 card 成为定位祖先），位置固定在 WPS 按钮左边。
-      // 不塞进任何按钮行/下拉容器，页面重渲染也不会被挤走。
-      try { card.style.position = 'relative'; } catch (e) {}
-      btn.style.cssText = 'position:absolute;right:96px;top:50%;transform:translateY(-50%);'
-        + 'width:36px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,.25);'
-        + 'background:rgba(255,255,255,.10);color:#e8ece8;font-size:18px;line-height:34px;'
-        + 'text-align:center;padding:0;z-index:60';
-      card.appendChild(btn);
+      // ---- 方案A：优先作为普通元素排进卡片的按钮行（不定位 → 不可能漂浮）----
+      const row = pickRow(card);
+      if (row) {
+        btn.style.cssText = 'flex:0 0 auto;width:36px;height:36px;border-radius:10px;'
+          + 'border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.10);'
+          + 'color:#e8ece8;font-size:18px;line-height:34px;text-align:center;padding:0;margin:0 8px';
+        // 插到「包含按钮的那一组」之前（通常就是 WPS 按钮组），保证在 WPS 左边
+        let anchorEl = null;
+        try {
+          for (const ch of row.children) {
+            if (ch !== btn && ch.querySelector && ch.querySelector('button')) { anchorEl = ch; break; }
+          }
+        } catch (e) {}
+        if (anchorEl) row.insertBefore(btn, anchorEl); else row.appendChild(btn);
+        btn.setAttribute('data-mode', 'flow');
+        btn.__card = card;
+        btn.__place = () => { btn.style.display = shouldShow(card) ? '' : 'none'; };
+      } else {
+        // ---- 兜底B：找不到行时，fixed + rAF 跟随卡片 ----
+        btn.style.cssText = 'position:fixed;width:36px;height:36px;border-radius:10px;'
+          + 'border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.10);'
+          + 'color:#e8ece8;font-size:18px;line-height:34px;text-align:center;padding:0;z-index:2147483000';
+        document.body.appendChild(btn);
+        btn.setAttribute('data-mode', 'fixed');
+        btn.__card = card;
+        btn.__place = () => {
+          const r = card.getBoundingClientRect();
+          if (!shouldShow(card)) { btn.style.display = 'none'; return; }
+          btn.style.display = '';
+          btn.style.left = Math.max(8, r.right - 140) + 'px';
+          btn.style.top = Math.round(r.top + r.height / 2 - 18) + 'px';
+        };
+        startRaf();
+      }
       report({ type: 'cardbtn', action: 'add', name, href: location.href, ts: Date.now() });
     };
 
@@ -645,7 +745,8 @@ window.__DSHM_JS_V = 'rb-20261206-2';
     let tmr = null;
     const schedule = () => { if (tmr) return; tmr = setTimeout(() => { tmr = null; try { scan(); } catch (e) {} }, 300); };
     window.addEventListener('resize', schedule, { passive: true });
-    setInterval(() => { if (!document.hidden) scan(); }, 8000);
+    setInterval(() => { if (!document.hidden) { scan(); refreshAll(); } }, 8000);
+    setInterval(() => { if (!document.hidden) refreshAll(); }, 600);
     try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
     scan();
   })();

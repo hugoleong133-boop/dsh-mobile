@@ -747,7 +747,7 @@
         e.preventDefault(); e.stopPropagation();
         const p0 = btn.getAttribute('data-path') || '';
         if (!p0) return;
-        const url = new URL('/__m/dl?path=' + encodeURIComponent(p0), location.href).href;
+        const url = new URL('/api/file?path=' + encodeURIComponent(p0), location.href).href;
         try {
           if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.dshmDownload) {
             window.webkit.messageHandlers.dshmDownload.postMessage({ url });

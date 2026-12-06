@@ -645,6 +645,27 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       return hide;
     };
 
+    // 编辑框面板的上沿（只要按钮进到这个区域以下就隐藏，避免“浮”在编辑框上）
+    const composerTop = () => {
+      try {
+        const inputs = document.querySelectorAll('textarea, div[contenteditable="true"]');
+        let top = innerHeight;
+        for (const el of inputs) {
+          const r = el.getBoundingClientRect();
+          const cs = getComputedStyle(el);
+          if (cs.display === 'none' || cs.visibility === 'hidden' || r.width < 40 || r.height < 10) continue;
+          let node = el, best = r.top;
+          for (let i = 0; i < 6 && node && node !== document.body; i++) {
+            const pr = node.getBoundingClientRect();
+            if (pr.width > innerWidth * 0.5 && pr.height > 30) best = Math.min(best, pr.top);
+            node = node.parentElement;
+          }
+          top = Math.min(top, best);
+        }
+        return top;
+      } catch (e) { return innerHeight; }
+    };
+
     const shouldShow = (card) => {
       try {
         if (!card || !document.body.contains(card)) return false;
@@ -724,11 +745,18 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       btn.style.cssText = 'position:absolute;right:96px;top:50%;transform:translateY(-50%);'
         + 'width:36px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,.25);'
         + 'background:rgba(255,255,255,.10);color:#e8ece8;font-size:18px;line-height:34px;'
-        + 'text-align:center;padding:0;z-index:60';
+        + 'text-align:center;padding:0;z-index:1';
       card.appendChild(btn);
       btn.setAttribute('data-mode', 'abs');
       btn.__card = card;
-      btn.__place = () => { btn.style.display = envHide() ? 'none' : ''; };
+      btn.__place = () => {
+        if (envHide()) { btn.style.display = 'none'; return; }
+        let r;
+        try { r = card.getBoundingClientRect(); } catch (e) { btn.style.display = 'none'; return; }
+        if (r.width < innerWidth * 0.5 || r.height < 40) { btn.style.display = 'none'; return; }
+        if (r.bottom > composerTop() - 8) { btn.style.display = 'none'; return; }
+        btn.style.display = '';
+      };
 
       report({ type: 'cardbtn', action: 'add', name, mode: btn.getAttribute('data-mode') || '?', href: location.href, ts: Date.now() });
     };

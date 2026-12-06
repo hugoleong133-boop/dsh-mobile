@@ -771,6 +771,16 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       };
 
       report({ type: 'cardbtn', action: 'add', name, mode: btn.getAttribute('data-mode') || '?', href: location.href, ts: Date.now() });
+      try {
+        const list = [];
+        card.querySelectorAll('button').forEach((b) => {
+          if (b.getAttribute('data-dshm-carddl')) return;
+          list.push({ html: (b.outerHTML || '').slice(0, 220),
+            aria: b.getAttribute('aria-label') || '', title: b.getAttribute('title') || '',
+            cls: String(b.className || '').slice(0, 80) });
+        });
+        report({ type: 'cardbtnlist', name, buttons: list, href: location.href, ts: Date.now() });
+      } catch (e) {}
     };
 
     // 清理旧版遗留按钮（v2 的 fixed 按钮会跟着滚动乱飞）

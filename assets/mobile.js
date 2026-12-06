@@ -515,7 +515,7 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       try {
         const h = window.webkit && window.webkit.messageHandlers;
         if (window.__DSHM_NATIVE_DL__ && h && h.dshmDownload) {
-          h.dshmDownload.postMessage({ url });
+          h.dshmDownload.postMessage({ url, name });
         } else if (h && h.dshmSave) {
           const res = await fetch(url, { credentials: 'include' });
           if (!res.ok) throw new Error('HTTP ' + res.status);

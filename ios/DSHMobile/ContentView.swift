@@ -1003,9 +1003,13 @@ struct WebContainer: UIViewRepresentable {
         func urlSession(_ session: URLSession,
                         downloadTask: URLSessionDownloadTask,
                         didFinishDownloadingTo location: URL) {
-            let name = downloadTask.response?.suggestedFilename ?? "download"
-            let safe = name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "\\", with: "_")
-            let dest = FileManager.default.temporaryDirectory.appendingPathComponent("dshm-dl-" + safe)
+            // 优先用网页传来的真实文件名；没有才退回服务端建议名
+            let desc = downloadTask.taskDescription ?? ""
+            let raw = desc.isEmpty ? (downloadTask.response?.suggestedFilename ?? "download") : desc
+            let safe = raw.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "\\", with: "_")
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dshm-dl", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let dest = dir.appendingPathComponent(safe)
             try? FileManager.default.removeItem(at: dest)
             do { try FileManager.default.moveItem(at: location, to: dest) }
             catch { DispatchQueue.main.async { self.showDownloadError(error.localizedDescription) }; return }
@@ -1406,7 +1410,10 @@ struct WebContainer: UIViewRepresentable {
                 if let body = message.body as? [String: Any],
                    let us = body["url"] as? String,
                    let u = URL(string: us) {
-                    dlSession.downloadTask(with: u).resume()
+                    let task = dlSession.downloadTask(with: u)
+                    // 网页把真实文件名一起发过来，保存到 taskDescription，下载完成后用它命名
+                    task.taskDescription = (body["name"] as? String) ?? ""
+                    task.resume()
                 }
                 return
             }

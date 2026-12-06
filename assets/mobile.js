@@ -563,6 +563,26 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       }, { capture: true, passive: false });
     });
 
+    // 诊断：把用户点到的「非我们按钮」的 HTML 上报，用来确认 DSH 自带按钮的结构
+    window.addEventListener('pointerdown', (e) => {
+      try {
+        let t = e.target;
+        if (t && t.nodeType === 3) t = t.parentElement;
+        const b = t && t.closest ? t.closest('button,[role="button"],a') : null;
+        if (!b) return;
+        if (b.getAttribute && b.getAttribute('data-dshm-carddl')) return;
+        const now = Date.now();
+        if (now - (window.__tapInfoLast || 0) < 1200) return;
+        window.__tapInfoLast = now;
+        report({ type: 'tapinfo',
+          html: (b.outerHTML || '').slice(0, 400),
+          aria: b.getAttribute('aria-label') || '',
+          title: b.getAttribute('title') || '',
+          cls: String(b.className || '').slice(0, 100),
+          ts: now });
+      } catch (x) {}
+    }, { capture: true, passive: true });
+
     const add = (card, name) => {
       if (card.querySelector(BTN)) return;
       const btn = document.createElement('button');

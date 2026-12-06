@@ -446,6 +446,35 @@ window.__DSHM_JS_V = 'rb-20261206-1';
       } catch (e) { return ''; }
     };
 
+    // 从页面元素自身的 href/src/data-* 里找 /api/file?path=...（比正文文字可靠）
+    const findApiUrl = (name) => {
+      const want = (name || '').toLowerCase();
+      const docs = [document];
+      try {
+        document.querySelectorAll('iframe').forEach((f) => { try { if (f.contentDocument) docs.push(f.contentDocument); } catch (e) {} });
+      } catch (e) {}
+      for (const d of docs) {
+        let els = [];
+        try {
+          els = d.querySelectorAll('a[href],iframe[src],img[src],object[data],[data-href],[data-url],[data-path]');
+        } catch (e) { continue; }
+        for (const el of els) {
+          const cands = [el.getAttribute('href'), el.getAttribute('src'), el.getAttribute('data'),
+                         el.getAttribute('data-href'), el.getAttribute('data-url'), el.getAttribute('data-path')];
+          for (const c of cands) {
+            if (!c) continue;
+            try {
+              const u = new URL(c, location.href);
+              if (u.pathname.indexOf('/api/file') < 0) continue;
+              const pth = u.searchParams.get('path') || '';
+              if (pth && pth.toLowerCase().endsWith(want)) return u.href;
+            } catch (e) {}
+          }
+        }
+      }
+      return '';
+    };
+
     const report = (payload) => {
       try {
         fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -461,9 +490,13 @@ window.__DSHM_JS_V = 'rb-20261206-1';
         path: btn.getAttribute('data-path') || pathFor(btn.getAttribute('data-name') || ''),
         href: location.href, ts: Date.now() });
       const name = btn.getAttribute('data-name') || '';
-      const p0 = btn.getAttribute('data-path') || pathFor(name);
-      if (!p0) { alert('没找到「' + name + '」的完整路径'); return; }
-      const url = new URL('/api/file?path=' + encodeURIComponent(p0), location.href).href;
+      let url = findApiUrl(name);
+      if (!url) {
+        const p0 = btn.getAttribute('data-path') || pathFor(name);
+        if (!p0) { alert('没找到「' + name + '」的文件地址'); return; }
+        url = new URL('/api/file?path=' + encodeURIComponent(p0), location.href).href;
+      }
+      report({ type: 'cardbtnurl', name, url: url.slice(0, 300), ts: Date.now() });
       const prev = btn.textContent;
       btn.textContent = '…';
       try {

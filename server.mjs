@@ -660,8 +660,8 @@ function injectHead(html) {
     '<meta name="apple-mobile-web-app-title" content="DSH">',
     '<meta name="format-detection" content="telephone=no">',
     '<link rel="apple-touch-icon" href="/__m/icon-180.png">',
-    '<link rel="stylesheet" href="/__m/mobile.css">',
-    '<script src="/__m/mobile.js" defer></script>',
+    '<link rel="stylesheet" href="/__m/mobile.css?v=' + Date.now() + '">',
+    '<script src="/__m/mobile.js?v=' + Date.now() + '" defer></script>',
   ].join('');
 
   const viewport = '<meta name="viewport" content="width=device-width, initial-scale=1, '

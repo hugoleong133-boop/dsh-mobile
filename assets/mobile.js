@@ -618,11 +618,43 @@
       try { a2.insertAdjacentElement('afterend', btn); } catch (e) { a2.parentElement && a2.parentElement.appendChild(btn); }
     };
 
+    // 只给「href 里带 path= 且以真实文件扩展名结尾」的链接加按钮。
+    // 这样文件卡片的链接会命中，菜单项/图标/图片链接不会。
+    const addFileLinkBtn = (a2) => {
+      if (!a2 || a2.getAttribute('data-dshm-filebtn')) return;
+      let p0 = '';
+      try { p0 = new URL(a2.href, location.href).searchParams.get('path') || ''; } catch (e) { return; }
+      if (!/\.[A-Za-z0-9]{2,6}$/.test(p0)) return;
+      // 排除纯图片链接（图片有自己的角标逻辑）
+      if (/\.(png|jpe?g|gif|webp|bmp|heic)$/i.test(p0)) return;
+      a2.setAttribute('data-dshm-filebtn', '1');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = '⤓';
+      btn.title = '下载到手机';
+      btn.style.cssText = 'margin-left:8px;width:30px;height:30px;border-radius:50%;border:none;'
+        + 'background:rgba(0,0,0,.62);color:#fff;font-size:17px;line-height:30px;text-align:center;padding:0;vertical-align:middle';
+      btn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); }, true);
+      btn.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const url = a2.href;
+        try {
+          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.dshmDownload) {
+            window.webkit.messageHandlers.dshmDownload.postMessage({ url });
+          } else if (typeof window.__dshmSaveUrl === 'function') {
+            window.__dshmSaveUrl(url);
+          }
+        } catch (err) {}
+      }, true);
+      try { a2.insertAdjacentElement('afterend', btn); } catch (e) {}
+    };
+
     const enhance = () => {
       // 只给图片加保存角标；文件链接交给 DSH 自带的「下载」按钮。
       // 之前给所有 a[href] 都加按钮，导致满屏 ⤓，已去掉。
       document.querySelectorAll('button[data-dshm-linkbtn]').forEach((b) => b.remove());
       document.querySelectorAll('img').forEach(addImgBtn);
+      document.querySelectorAll('a[href*="/api/file"]').forEach(addFileLinkBtn);
     };
 
     let tmr = null;
@@ -670,6 +702,70 @@
       }
     }, true);
     document.body.appendChild(btn);
+  })();
+
+
+  // ---------------------------------------------------------------- 文件查看器里的「下载到手机」
+  //
+  // DSH 打开文件后会显示一个查看器，顶部会显示完整路径（例如
+  // D:\Ai\DSH\逆向模式\123.docx）。卡片本身没有下载键，
+  // 这里在查看器里放一个「⤓ 下载到手机」按钮，按顶部那个路径把文件传回手机。
+  (() => {
+    const PATH_RE = /[A-Za-z]:\\[^\s<>"']{1,240}?\.[A-Za-z0-9]{2,6}/;
+
+    const findHeaderPath = () => {
+      const all = document.querySelectorAll('div,span,p,h1,h2,h3,a');
+      for (const el of all) {
+        if (!el.textContent || el.children.length > 2) continue;
+        const t = el.textContent.trim();
+        if (t.length > 260) continue;
+        const m = PATH_RE.exec(t);
+        if (!m) continue;
+        const r = el.getBoundingClientRect();
+        // 只认屏幕顶部（查看器标题栏）里出现的路径，聊天正文里的路径不算
+        if (r.top >= 0 && r.top < 170 && r.height > 0 && r.height < 90) return m[0];
+      }
+      return '';
+    };
+
+    const ensureBtn = () => {
+      const existing = document.getElementById('dshm-viewer-dl');
+      const pathText = findHeaderPath();
+      if (!pathText) { if (existing) existing.remove(); return; }
+      if (existing) { existing.setAttribute('data-path', pathText); return; }
+
+      const btn = document.createElement('button');
+      btn.id = 'dshm-viewer-dl';
+      btn.type = 'button';
+      btn.setAttribute('data-path', pathText);
+      btn.textContent = '⤓ 下载到手机';
+      btn.style.cssText = 'position:fixed;right:12px;bottom:calc(env(safe-area-inset-bottom, 0px) + 96px);'
+        + 'z-index:2147483000;padding:10px 16px;border-radius:12px;border:1px solid rgba(255,255,255,.22);'
+        + 'background:rgba(18,20,26,.92);color:#fff;font-size:14px;font-weight:500;'
+        + 'box-shadow:0 4px 14px rgba(0,0,0,.45);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)';
+      btn.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const p0 = btn.getAttribute('data-path') || '';
+        if (!p0) return;
+        const url = new URL('/__m/dl?path=' + encodeURIComponent(p0), location.href).href;
+        try {
+          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.dshmDownload) {
+            window.webkit.messageHandlers.dshmDownload.postMessage({ url });
+          } else if (typeof window.__dshmSaveUrl === 'function') {
+            window.__dshmSaveUrl(url);
+          }
+        } catch (err) {}
+      }, true);
+      document.body.appendChild(btn);
+    };
+
+    let t = null;
+    const schedule = () => { if (t) return; t = setTimeout(() => { t = null; try { ensureBtn(); } catch (e) {} }, 250); };
+    window.addEventListener('resize', schedule, { passive: true });
+    let n = 0;
+    const iv = setInterval(() => { schedule(); if (++n >= 30) clearInterval(iv); }, 1000);
+    try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
+    schedule();
   })();
 
   // ---------------------------------------------------------------- 录音结束通知

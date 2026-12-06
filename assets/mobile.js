@@ -775,7 +775,7 @@
         } catch (e) {}
         el.style.right = '';
         if (leftMost > 0) {
-          el.style.left = Math.max(8, leftMost - 40) + 'px';
+          el.style.left = Math.max(8, leftMost - 80) + 'px';
         } else {
           el.style.left = '';
           el.style.right = '210px';

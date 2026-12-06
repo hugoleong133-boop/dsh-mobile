@@ -621,7 +621,7 @@ window.__DSHM_JS_V = 'rb-20261206-1';
     let tmr = null;
     const schedule = () => { if (tmr) return; tmr = setTimeout(() => { tmr = null; try { scan(); } catch (e) {} }, 300); };
     window.addEventListener('resize', schedule, { passive: true });
-    setInterval(() => { if (!document.hidden) scan(); }, 2500);
+    setInterval(() => { if (!document.hidden) scan(); }, 8000);
     try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
     scan();
   })();
@@ -639,7 +639,7 @@ window.__DSHM_JS_V = 'rb-20261206-1';
 
     const harvest = () => {
       try {
-        const txt = document.body ? document.body.innerText : '';
+        const txt = document.body ? (document.body.textContent || '') : '';
         if (!txt || txt.indexOf(':') < 0) return 0;
         const re = /([A-Za-z]:\\[^\n\r"<>|]*?\.([A-Za-z0-9]{2,8}))(?![A-Za-z0-9])/g;
         const map = load();
@@ -662,7 +662,7 @@ window.__DSHM_JS_V = 'rb-20261206-1';
       return hit ? hit.path : '';
     };
 
-    setInterval(() => { if (!document.hidden) harvest(); }, 4000);
+    setInterval(() => { if (!document.hidden) harvest(); }, 6000);
     harvest();
   })();
 

@@ -905,14 +905,14 @@ function handle(req, res) {
     const skip = new Set(['node_modules', '.git', '$Recycle.Bin', 'System Volume Information',
       'Windows', 'Program Files', 'Program Files (x86)', 'AppData', '.cache', 'dist', 'build']);
     const found = [];
-    const deadline = Date.now() + 4000;
+    const deadline = Date.now() + 1500;
     // 逐层（BFS）：先扫根目录的直接文件，再下一层，保证工作目录里的文件很快命中
     let queue = FIND_ROOTS.map((r) => ({ dir: r, depth: 0 }));
     while (queue.length && Date.now() < deadline && found.length < 10) {
       const next = [];
       for (const item of queue) {
         if (Date.now() > deadline || found.length >= 10) break;
-        if (item.depth > 6) continue;
+        if (item.depth > 4) continue;
         let ents = [];
         try { ents = readdirSync(item.dir, { withFileTypes: true }); } catch { continue; }
         for (const e of ents) {

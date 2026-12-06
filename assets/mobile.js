@@ -493,7 +493,7 @@ window.__DSHM_JS_V = 'clean-20261206';
       btn.type = 'button';
       btn.setAttribute('data-dshm-cardbtn', '1');
       btn.textContent = '⤓';
-      btn.title = '下载到手机';
+      btn.title = '保存到手机';
       btn.style.cssText = 'position:absolute;right:96px;top:50%;transform:translateY(-50%);'
         + 'width:36px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,.25);'
         + 'background:rgba(255,255,255,.10);color:#e8ece8;font-size:18px;line-height:34px;text-align:center;padding:0;z-index:6';

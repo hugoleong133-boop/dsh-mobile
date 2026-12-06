@@ -169,3 +169,18 @@ html[data-dshm-keyboard] #root {
     display: none !important;
   }
 }
+
+
+/*
+ * 隐藏旧版「查看器下载按钮」：旧元素的 title 是「下载到手机」。
+ * 新版卡片按钮 title 已改为「保存到手机」，不会被误伤。
+ * 用 CSS 是因为旧页面里的老 JS 删不掉，但样式表每次加载都会重新应用。
+ */
+[title="下载到手机"] {
+  display: none !important;
+  visibility: hidden !important;
+  width: 0 !important;
+  height: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}

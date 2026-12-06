@@ -432,6 +432,17 @@ window.__DSHM_JS_V = 'clean-20261206';
       } catch (e) {}
       for (const d of docs) {
         try { const e = d.getElementById('dshm-viewer-dl'); if (e) e.remove(); } catch (e2) {}
+        // 不依赖 id：顶部工具栏里任何 20~48px、文本是 ⤓ 的按钮都清掉
+        try {
+          d.querySelectorAll('button, [role="button"], div[role="button"]').forEach((b) => {
+            const r0 = b.getBoundingClientRect();
+            if (r0.top < -20 || r0.top > 180) return;
+            if (r0.width < 20 || r0.width > 48 || r0.height < 20 || r0.height > 48) return;
+            const txt = (b.textContent || '').trim();
+            const title = (b.getAttribute('title') || '') + (b.getAttribute('aria-label') || '');
+            if (txt === '⤓' || title.indexOf('下载到手机') >= 0) b.remove();
+          });
+        } catch (e3) {}
       }
     };
     setInterval(sweep, 500);

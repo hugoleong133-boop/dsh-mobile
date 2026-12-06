@@ -514,7 +514,11 @@ window.__DSHM_JS_V = 'rb-20261206-1';
             // 关键：如果「卡片」里含盘符路径（D:\...），它其实是文件查看器的标题栏，
             // 不是聊天里的文件卡片。之前正是这里把查看器标题里的 123.pdf 当成文件名，
             // 把按钮挂到了查看器工具栏 —— 这就是那个怎么都删不掉的 ⤓。
-            if (/[A-Za-z]:[\\/]/.test(card.textContent || '')) break;
+            const ct = card.textContent || '';
+            // 必须是真正的文件卡片：里面有「文档/文件/表格…」这类描述文字，
+            // 并且不含盘符路径（查看器标题栏会含）。
+            if (/[A-Za-z]:[\\/]/.test(ct)) break;
+            if (!/(文档|文件|表格|演示文稿|压缩包|来自电脑|Word|PDF|Excel|PPT)/.test(ct)) break;
             addBtn(card, name);
             break;
           }

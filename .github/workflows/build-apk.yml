@@ -1,0 +1,47 @@
+name: build-apk
+
+# 在 GitHub 的 Linux runner 上编译 Android 版 DSH Mobile，产出可侧载的 debug APK。
+# 触发：push 到 android/**，或在 Actions 页面手动 Run workflow。
+# 产物：Artifacts -> DSHMobile-apk -> app-debug.apk
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'android/**'
+      - '.github/workflows/build-apk.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Build debug APK
+        working-directory: android
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DSHMobile-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

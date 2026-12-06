@@ -504,6 +504,35 @@
     schedule();
   })();
 
+  // ---------------------------------------------------------------- 隐藏查看器 iframe 里的旧按钮
+  //
+  // 根因：文件查看器是一个 iframe（独立文档），它内部加载的是**缓存的旧 mobile.js**。
+  // 主文档改代码、改 CSS 都进不去；用 JS 删元素又会和旧脚本互相抢（闪烁）。
+  // 办法：从主文档往同源 iframe 的 document 里注入一段 <style>，只隐藏不删除。
+  (() => {
+    const CSS_TEXT = '#dshm-viewer-dl,[title="下载到手机"]{display:none!important;visibility:hidden!important;'
+      + 'width:0!important;height:0!important;opacity:0!important;pointer-events:none!important}';
+
+    const inject = () => {
+      let frames = [];
+      try { frames = Array.prototype.slice.call(document.querySelectorAll('iframe')); } catch (e) {}
+      for (const f of frames) {
+        try {
+          const d = f.contentDocument;
+          if (!d) continue;
+          if (d.getElementById('dshm-hide-dl-style')) continue;
+          const st = d.createElement('style');
+          st.id = 'dshm-hide-dl-style';
+          st.textContent = CSS_TEXT;
+          (d.head || d.documentElement).appendChild(st);
+        } catch (e) {}
+      }
+    };
+
+    setInterval(inject, 800);
+    inject();
+  })();
+
   // ---------------------------------------------------------------- 录音结束通知
   //
   // 原生侧只有在网页真正请求麦克风时才把音频会话切到 playAndRecord，

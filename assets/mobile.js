@@ -649,6 +649,29 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       requestAnimationFrame(loop);
     };
 
+    const probeOverlay = () => {
+      try {
+        const seen = window.__ovSeen || (window.__ovSeen = {});
+        const vw = innerWidth, vh = innerHeight;
+        const all = document.querySelectorAll('div,section,aside,main');
+        for (const el of all) {
+          const r = el.getBoundingClientRect();
+          if (r.width < vw * 0.6 || r.height < vh * 0.6) continue;
+          const cs = getComputedStyle(el);
+          if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') continue;
+          const cls = String(el.className || '');
+          const z = parseInt(cs.zIndex || '0', 10) || 0;
+          const key = cls.slice(0, 80) + '|' + cs.position + '|' + z;
+          if (seen[key]) continue;
+          seen[key] = 1;
+          report({ type: 'overlay', tag: el.tagName, cls: cls.slice(0, 120),
+            pos: cs.position, z, w: Math.round(r.width), h: Math.round(r.height),
+            href: location.href, ts: Date.now() });
+        }
+      } catch (e) {}
+    };
+    setInterval(() => { if (!document.hidden) probeOverlay(); }, 2500);
+
     const refreshAll = () => {
       try {
         document.querySelectorAll(BTN).forEach((b) => {
@@ -699,7 +722,7 @@ window.__DSHM_JS_V = 'rb-20261206-2';
         };
         startRaf();
       }
-      report({ type: 'cardbtn', action: 'add', name, href: location.href, ts: Date.now() });
+      report({ type: 'cardbtn', action: 'add', name, mode: btn.getAttribute('data-mode') || '?', href: location.href, ts: Date.now() });
     };
 
     // 清理旧版遗留按钮（v2 的 fixed 按钮会跟着滚动乱飞）

@@ -742,7 +742,7 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       // ---- 绝对定位在卡片内部（卡片强制 relative）----
       // 已验证：absolute 随内容滚动，不会像 fixed 那样漂移。
       try { card.style.position = 'relative'; } catch (err) {}
-      btn.style.cssText = 'position:absolute;right:96px;top:50%;transform:translateY(-50%);'
+      btn.style.cssText = 'position:absolute;left:12px;right:auto;top:50%;transform:translateY(-50%);'
         + 'width:36px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,.25);'
         + 'background:rgba(255,255,255,.10);color:#e8ece8;font-size:18px;line-height:34px;'
         + 'text-align:center;padding:0;z-index:1';
@@ -756,18 +756,9 @@ window.__DSHM_JS_V = 'rb-20261206-2';
         if (r.width < innerWidth * 0.5 || r.height < 40) { btn.style.display = 'none'; return; }
         if (r.bottom > composerTop() - 8) { btn.style.display = 'none'; return; }
         btn.style.display = '';
-        try {
-          const others = card.querySelectorAll('button:not([data-dshm-carddl])');
-          const wps = others.length >= 2 ? others[others.length - 2] : (others.length ? others[0] : null);
-          if (wps) {
-            const wr = wps.getBoundingClientRect();
-            if (wr.width > 0) {
-              const rightPx = Math.max(4, Math.round(r.right - wr.left + 8));
-              const cur = parseFloat(btn.style.right || '0');
-              if (!isFinite(cur) || Math.abs(cur - rightPx) > 1) btn.style.right = rightPx + 'px';
-            }
-          }
-        } catch (e) {}
+        // 固定在卡片最左侧（参考图位置）。只改自身 left，不动布局。
+        if (btn.style.left !== '12px') btn.style.left = '12px';
+        if (btn.style.right !== 'auto') btn.style.right = 'auto';
       };
 
       report({ type: 'cardbtn', action: 'add', name, mode: btn.getAttribute('data-mode') || '?', href: location.href, ts: Date.now() });

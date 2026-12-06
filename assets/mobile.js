@@ -564,6 +564,13 @@
       const isBlob = /^blob:/i.test(src);
       const isData = /^data:image\//i.test(src);
       if (!(isFileUrl(src) || isBlob || isData)) return;
+      // 只给「真正的照片/大图」加角标：
+      // 文件卡片的 WPS/Word 类型图标、菜单里的小图标都只有几十像素，
+      // 之前在这些图标上也加了 ⤓，结果点下载下到的是图标本身。
+      const nw = img.naturalWidth || 0;
+      const nh = img.naturalHeight || 0;
+      const cw = img.clientWidth || 0;
+      if (nw < 200 || nh < 200 || cw < 120) return;
       img.setAttribute(mark, '1');
       let imgName = 'image.png';
       const m = /^data:image\/([a-z0-9.+-]+)/i.exec(src);
@@ -634,7 +641,11 @@
   // 点一下打开代理自带的文件浏览页（/__m/files），可以逐层进目录、点文件下载。
   // 只由代理注入，电脑端完全不受影响。
   (() => {
-    if (document.getElementById('dshm-files-btn')) return;
+    // 这个悬浮入口已停用：DSH 自己的文件卡片就带下载按钮，
+    // 悬浮 📁 反而挡视线、还容易和 DSH 图标重叠。需要文件浏览时用 /__m/files。
+    const old = document.getElementById('dshm-files-btn');
+    if (old) old.remove();
+    return;
     const btn = document.createElement('button');
     btn.id = 'dshm-files-btn';
     btn.type = 'button';

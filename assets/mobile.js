@@ -1,3 +1,4 @@
+window.__DSHM_JS_V = 'clean-20261206';
 /*
  * dsh-mobile 注入脚本。
  * 不 hook DSH 的 store，不拦截 fetch——只补浏览器环境缺的那几块：
@@ -763,6 +764,7 @@
 
     return {
       type: 'caps',
+      jsBuild: (window.__DSHM_JS_V || 'unknown'),
       secureContext: window.isSecureContext === true,
       protocol: location.protocol,
       host: location.host,

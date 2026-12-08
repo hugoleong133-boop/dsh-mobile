@@ -716,7 +716,8 @@ function handleProxy(req, res, attempt = 1) {
     method: req.method,
     path: req.url,
     headers: proxyHeaders(req),
-    agent: UP_AGENT,
+    agent: false,
+    timeout: 20000,
   };
 
   const upstream = http.request(options, (upRes) => {
@@ -1088,7 +1089,9 @@ function handle(req, res) {
         up.pipe(res);
       },
     );
-    upstream.on('error', (err) => {
+    upstream.on('timeout', () => { try { upstream.destroy(new Error('ETIMEDOUT')); } catch {} });
+
+  upstream.on('error', (err) => {
       if (!res.headersSent) {
         res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
       }

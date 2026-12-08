@@ -14,13 +14,21 @@ enum AppInfo {
 
 struct RootView: View {
     @EnvironmentObject private var store: EndpointStore
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        if store.activeURL != nil {
-            SessionView()
-                .ignoresSafeArea(.container, edges: .bottom)
-        } else {
-            HomeView()
+        Group {
+            if store.activeURL != nil {
+                SessionView()
+                    .ignoresSafeArea(.container, edges: .bottom)
+            } else {
+                HomeView()
+            }
+        }
+        // 冷启动 / 从后台回来时重新应用方向（否则 iOS 会按默认 all 还原）
+        .onAppear { store.applyActiveOrientation() }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { store.applyActiveOrientation() }
         }
     }
 }

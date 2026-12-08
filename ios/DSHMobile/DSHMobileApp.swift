@@ -368,12 +368,14 @@ final class EndpointStore: ObservableObject {
         activeTargetId = targetId
         activeChannel = channel
         latency = nil
+        applyActiveOrientation()   // 打开该软件立即按它的设置转屏
     }
 
     func disconnect() {
         activeTargetId = nil
         activeChannel = nil
         latency = nil
+        applyActiveOrientation()   // 回软件列表 → 纵向
     }
 
     // MARK: 屏幕方向
@@ -388,10 +390,14 @@ final class EndpointStore: ObservableObject {
         if activeTargetId == id { applyActiveOrientation() }
     }
 
-    /// 把当前软件设置的方向应用到系统
+    /// 把当前软件设置的方向应用到系统。
+    /// 没有连接任何软件（在软件列表页）时，默认纵向。
     func applyActiveOrientation() {
-        let value = activeTargetId.map { orientation(for: $0) } ?? "auto"
-        OrientationManager.shared.apply(OrientationManager.mask(for: value))
+        if let id = activeTargetId {
+            OrientationManager.shared.apply(OrientationManager.mask(for: orientation(for: id)))
+        } else {
+            OrientationManager.shared.apply(.portrait)
+        }
     }
 
     // MARK: 持久化

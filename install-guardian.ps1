@@ -67,6 +67,18 @@ try {
         Start-Sleep -Seconds 2
     } catch { Log "结束旧进程阶段异常: $($_.Exception.Message)" }
 
+    # 4.6) 防火墙：让 8765 对所有网络配置放行（否则“公用网络”下手机必超时）
+    try {
+        $fw = Get-NetFirewallRule -DisplayName "DSH Mobile (8765)" -ErrorAction SilentlyContinue
+        if ($fw) {
+            Set-NetFirewallRule -DisplayName "DSH Mobile (8765)" -Profile Any -ErrorAction SilentlyContinue
+            Log "已把 8765 防火墙规则改为 Profile=Any"
+        } else {
+            New-NetFirewallRule -DisplayName "DSH Mobile (8765)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8765 -Profile Any -ErrorAction SilentlyContinue | Out-Null
+            Log "已创建 8765 防火墙规则 (Profile=Any)"
+        }
+    } catch { Log "防火墙处理失败: $($_.Exception.Message)" }
+
     # 5) 启动守护
     & schtasks /Run /TN "dsh-guardian" *>&1 | ForEach-Object { Log "  $_" }
 

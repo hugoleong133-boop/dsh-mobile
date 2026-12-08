@@ -63,6 +63,7 @@ Write-Log "守护(SYSTEM)启动，端口 $Port"
 
 $fails = 0
 while ($true) {
+    Ensure-Firewall
     if (Test-Port $Port) {
         $fails = 0
         Start-Sleep -Seconds 10

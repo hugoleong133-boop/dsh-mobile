@@ -1,11 +1,13 @@
 import SwiftUI
 import AVFoundation
+import UIKit
 import WebKit
 
 /// 应用入口。DSH Mobile 是个 WKWebView 壳：
 /// 真正的程序跑在电脑上，这里只负责「选软件 → 选通道 → 显示延迟」。
 @main
 struct DSHMobileApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = EndpointStore()
 
     init() {
@@ -27,6 +29,42 @@ struct DSHMobileApp: App {
     }
 }
 
+
+// MARK: - 屏幕方向（每个软件独立设置）
+
+/// 全局方向锁：App 的 supportedInterfaceOrientationsFor 只读这里，
+/// 切换软件 / 改设置时由 EndpointStore.applyActiveOrientation() 更新它。
+final class OrientationManager {
+    static let shared = OrientationManager()
+    private(set) var mask: UIInterfaceOrientationMask = .allButUpsideDown
+
+    func apply(_ m: UIInterfaceOrientationMask) {
+        mask = m
+        DispatchQueue.main.async {
+            guard #available(iOS 16.0, *) else { return }
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            for scene in scenes {
+                scene.requestGeometryUpdate(.iOS(interfaceOrientations: m)) { _ in }
+                scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+            }
+        }
+    }
+
+    static func mask(for value: String) -> UIInterfaceOrientationMask {
+        switch value {
+        case "portrait": return .portrait
+        case "landscape": return .landscape
+        default: return .allButUpsideDown
+        }
+    }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        OrientationManager.shared.mask
+    }
+}
 
 // MARK: - 音频会话
 //
@@ -235,8 +273,11 @@ final class EndpointStore: ObservableObject {
     @Published private(set) var activeTargetId: UUID?
     @Published private(set) var activeChannel: DSHChannel?
     @Published var latency: Int?
+    /// targetId(uuidString) -> auto|portrait|landscape
+    @Published private(set) var orientations: [String: String] = [:]
 
     private static let targetsKey = "dshm.targets.v2"
+    private static let orientKey = "dshm.orient.v1"
     private static let legacyChannelPrefix = "dshm.ch.channel."
     private static let legacyMultiKey = "dshm.endpoints"
 
@@ -333,6 +374,24 @@ final class EndpointStore: ObservableObject {
         activeTargetId = nil
         activeChannel = nil
         latency = nil
+    }
+
+    // MARK: 屏幕方向
+
+    func orientation(for id: UUID) -> String {
+        orientations[id.uuidString] ?? "auto"
+    }
+
+    func setOrientation(_ value: String, for id: UUID) {
+        orientations[id.uuidString] = value
+        UserDefaults.standard.set(orientations, forKey: Self.orientKey)
+        if activeTargetId == id { applyActiveOrientation() }
+    }
+
+    /// 把当前软件设置的方向应用到系统
+    func applyActiveOrientation() {
+        let value = activeTargetId.map { orientation(for: $0) } ?? "auto"
+        OrientationManager.shared.apply(OrientationManager.mask(for: value))
     }
 
     // MARK: 持久化

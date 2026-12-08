@@ -409,6 +409,10 @@ final class EndpointStore: ObservableObject {
     }
 
     private func load() {
+        // 读回每个软件保存的屏幕方向（否则冷启动会全部退回“自动”）
+        if let d = UserDefaults.standard.dictionary(forKey: Self.orientKey) as? [String: String] {
+            orientations = d
+        }
         if let data = UserDefaults.standard.data(forKey: Self.targetsKey),
            let decoded = try? JSONDecoder().decode([AppTarget].self, from: data) {
             targets = decoded

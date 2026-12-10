@@ -79,6 +79,28 @@ jobs:
       # 用 DMG 而不是 zip：zip 对中文文件名需要 UTF-8 标志位，
       # ditto/zip 在部分情况下不写这个标志，解压出来会变成乱码目录名。
       # hdiutil 走 HFS+/APFS，文件名原生支持 Unicode，不会出错。
+      # 产物级验证：直接检查编译出来的二进制里有没有「屏幕方向」相关代码。
+      # 源码里有不等于编译进去了（可能被 target 排除、改错文件等），
+      # 所以这里读真实产物，缺失就让构建失败，避免发出去的包缺功能。
+      - name: Verify orientation feature in binary
+        working-directory: macos
+        run: |
+          set -euo pipefail
+          BIN="build/Build/Products/Release/DSHDesktop.app/Contents/MacOS/DSHDesktop"
+          python3 - "$BIN" <<'PY'
+import pathlib, sys
+b = pathlib.Path(sys.argv[1]).read_bytes()
+checks = ["屏幕方向", "纵向", "横向", "窗口形状", "dshm.mac.orient.v1", "portrait", "landscape", "DSHDesktop"]
+ok = True
+for s in checks:
+    n = b.count(s.encode("utf-8"))
+    print(f"  {s:22} {n}")
+    if n == 0:
+        ok = False
+print("RESULT:", "OK" if ok else "MISSING")
+sys.exit(0 if ok else 1)
+PY
+
       - name: Package DMG
         working-directory: macos
         run: |

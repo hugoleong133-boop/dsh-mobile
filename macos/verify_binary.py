@@ -11,11 +11,14 @@ import pathlib
 import sys
 
 CHECKS = [
-    "屏幕方向",
-    "纵向",
+    # 注意：不要用「屏幕方向」这种 ≤15 字节的短字面量做检查。
+    # Swift 会对短字符串做「小字符串优化」，直接内联进指令流，
+    # 不会以连续 UTF-8 出现在二进制里，搜不到是正常的。
+    # 下面这些是长字符串或 ASCII 常量，能稳定搜到：
+    "纵向",                    # 分段选择器按钮文字
     "横向",
-    "窗口形状",
-    "dshm.mac.orient.v1",
+    "窗口形状",                # 设置页的说明长句（含此词）
+    "dshm.mac.orient.v1",     # 持久化键，最硬的证据
     "portrait",
     "landscape",
     "DSHDesktop",

@@ -479,6 +479,7 @@ struct ChannelSettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var drafts: [DSHChannel: String] = [:]
+    @State private var orientationDraft: String = "auto"
     @State private var error: String?
 
     private var targetName: String {
@@ -522,6 +523,22 @@ struct ChannelSettingsView: View {
                             }
                         }
 
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text("屏幕方向")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white)
+                            Picker("屏幕方向", selection: $orientationDraft) {
+                                Text("自动").tag("auto")
+                                Text("纵向").tag("portrait")
+                                Text("横向").tag("landscape")
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            Text("Mac 上对应窗口形状：纵向＝窄高，横向＝宽扁，自动＝保持你拖的大小。打开这个软件时自动应用。")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
+
                         if let error {
                             Text(error).font(.system(size: 12)).foregroundStyle(.red)
                         }
@@ -557,6 +574,7 @@ struct ChannelSettingsView: View {
             loaded[channel] = store.target(targetId)?.channels[channel.rawValue] ?? ""
         }
         drafts = loaded
+        orientationDraft = store.orientation(for: targetId)
     }
 
     private func save() {
@@ -564,6 +582,7 @@ struct ChannelSettingsView: View {
             for channel in DSHChannel.allCases {
                 try store.save(drafts[channel] ?? "", in: targetId, channel: channel)
             }
+            store.setOrientation(orientationDraft, for: targetId)
             error = nil
             dismiss()
         } catch {
@@ -646,6 +665,9 @@ struct SessionView: View {
                     .environmentObject(store)
             }
         }
+        .onAppear { store.applyActiveOrientation() }
+        .onChange(of: store.activeTargetId) { _ in store.applyActiveOrientation() }
+        .onChange(of: store.orientations) { _ in store.applyActiveOrientation() }
     }
 
     /// 当前软件下、除当前通道外、已经配好地址的通道（最多两条）

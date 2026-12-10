@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 /// 应用入口。DSH Desktop 是个 WKWebView 壳：
 /// 真正的程序跑在电脑上，这里只负责「选软件 → 选通道 → 显示延迟」。
@@ -11,7 +12,7 @@ struct DSHDesktopApp: App {
             RootView()
                 .environmentObject(store)
                 .preferredColorScheme(.dark)
-                .frame(minWidth: 420, idealWidth: 460, minHeight: 700, idealHeight: 900)
+                .frame(minWidth: 420, idealWidth: 460, minHeight: 520, idealHeight: 900)
         }
         .defaultSize(width: 460, height: 900)
         .windowResizability(.contentMinSize)
@@ -117,6 +118,32 @@ enum Palette {
     static let cardStrokeDim = Color.white.opacity(0.09)
 }
 
+// MARK: - 窗口方向
+
+/// macOS 没有「屏幕旋转」，这里的纵向/横向对应窗口形状：
+///   纵向 = 窄高（接近手机竖屏比例）
+///   横向 = 宽扁
+///   自动 = 不改窗口尺寸，保持用户自己拖的大小
+enum WindowOrientation {
+    static func apply(_ value: String) {
+        guard value == "portrait" || value == "landscape" else { return }
+        DispatchQueue.main.async {
+            guard let win = NSApp.keyWindow
+                ?? NSApp.mainWindow
+                ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else { return }
+            let size = (value == "portrait")
+                ? NSSize(width: 460, height: 900)
+                : NSSize(width: 1120, height: 700)
+            // 保持窗口上边缘位置不变，向下/向上伸展
+            let topY = win.frame.maxY
+            win.setContentSize(size)
+            var frame = win.frame
+            frame.origin.y = topY - frame.height
+            win.setFrameOrigin(frame.origin)
+        }
+    }
+}
+
 // MARK: - 存储
 
 final class EndpointStore: ObservableObject {
@@ -124,8 +151,11 @@ final class EndpointStore: ObservableObject {
     @Published private(set) var activeTargetId: UUID?
     @Published private(set) var activeChannel: DSHChannel?
     @Published var latency: Int?
+    /// targetId(uuidString) -> auto|portrait|landscape
+    @Published private(set) var orientations: [String: String] = [:]
 
     private static let targetsKey = "dshm.mac.targets.v2"
+    private static let orientKey = "dshm.mac.orient.v1"
 
     init() {
         load()
@@ -222,18 +252,40 @@ final class EndpointStore: ObservableObject {
         latency = nil
     }
 
+    // MARK: 窗口方向（每个软件独立设置）
+
+    func orientation(for id: UUID) -> String {
+        orientations[id.uuidString] ?? "auto"
+    }
+
+    func setOrientation(_ value: String, for id: UUID) {
+        orientations[id.uuidString] = value
+        UserDefaults.standard.set(orientations, forKey: Self.orientKey)
+        if activeTargetId == id { applyActiveOrientation() }
+    }
+
+    /// 把当前软件设置的方向应用到窗口
+    func applyActiveOrientation() {
+        let value = activeTargetId.map { orientation(for: $0) } ?? "auto"
+        WindowOrientation.apply(value)
+    }
+
     // MARK: 持久化
 
     private func persist() {
         if let data = try? JSONEncoder().encode(targets) {
             UserDefaults.standard.set(data, forKey: Self.targetsKey)
         }
+        UserDefaults.standard.set(orientations, forKey: Self.orientKey)
     }
 
     private func load() {
         if let data = UserDefaults.standard.data(forKey: Self.targetsKey),
            let decoded = try? JSONDecoder().decode([AppTarget].self, from: data) {
             targets = decoded
+        }
+        if let o = UserDefaults.standard.dictionary(forKey: Self.orientKey) as? [String: String] {
+            orientations = o
         }
     }
 

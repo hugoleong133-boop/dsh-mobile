@@ -27,6 +27,59 @@ function Write-Log([string]$m) {
     } catch {}
 }
 
+# Tailscale 自检：现有守护只管 8765，不管 Tailscale。
+# 出现“显示已连接但实际不通”（BackendState 异常 / Self.Online=false / 在线设备 ping 全失败）时，
+# 自动重启 Tailscale 服务。守护以 SYSTEM 运行，有权限。
+$script:tsCheckedAt = [datetime]::MinValue
+function Ensure-TailscaleHealth {
+    if (((Get-Date) - $script:tsCheckedAt).TotalSeconds -lt 300) { return }
+    $script:tsCheckedAt = Get-Date
+    try {
+        $svc = Get-Service Tailscale -ErrorAction SilentlyContinue
+        if (-not $svc) { return }
+        if ($svc.Status -ne 'Running') {
+            Start-Service Tailscale -ErrorAction SilentlyContinue
+            Write-Log "Tailscale 服务未运行，已尝试启动"
+            Start-Sleep -Seconds 10
+        }
+
+        $raw = & tailscale status --json 2>$null
+        if (-not $raw) {
+            Restart-Service Tailscale -Force -ErrorAction SilentlyContinue
+            Write-Log "Tailscale status 无输出，已重启服务"
+            return
+        }
+        $j = $raw | ConvertFrom-Json
+        $bad = $null
+        if ($j.BackendState -ne 'Running') { $bad = "BackendState=$($j.BackendState)" }
+        elseif ($j.Self.Online -eq $false) { $bad = 'Self.Online=false' }
+
+        if (-not $bad) {
+            $peers = @()
+            foreach ($pp in $j.Peer.PSObject.Properties) {
+                $v = $pp.Value
+                if ($v.Online -and $v.TailscaleIPs -and $v.TailscaleIPs.Count -gt 0) { $peers += $v.TailscaleIPs[0] }
+                if ($peers.Count -ge 2) { break }
+            }
+            if ($peers.Count -gt 0) {
+                $ok = $false
+                foreach ($ip in $peers) {
+                    $r = & tailscale ping --c 1 --timeout 3s $ip 2>&1
+                    if ($LASTEXITCODE -eq 0 -and ($r -match 'pong')) { $ok = $true; break }
+                }
+                if (-not $ok) { $bad = "ping 在线设备全部失败" }
+            }
+        }
+
+        if ($bad) {
+            Write-Log "Tailscale 异常($bad)，重启服务"
+            Restart-Service Tailscale -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 12
+            Write-Log "Tailscale 已重启"
+        }
+    } catch { Write-Log "Tailscale 自检失败: $($_.Exception.Message)" }
+}
+
 function Test-Port([int]$p) {
     $c = New-Object System.Net.Sockets.TcpClient
     try { $t = $c.ConnectAsync('127.0.0.1', $p); if (-not $t.Wait(1500)) { return $false }; return $c.Connected }
@@ -64,6 +117,7 @@ Write-Log "守护(SYSTEM)启动，端口 $Port"
 $fails = 0
 while ($true) {
     Ensure-Firewall
+    Ensure-TailscaleHealth
     if (Test-Port $Port) {
         $fails = 0
         Start-Sleep -Seconds 10

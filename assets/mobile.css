@@ -78,8 +78,8 @@ html[data-dshm-webview] #root {
 
 /* 键盘弹起时用 visualViewport 的高度，避免底部输入框被顶出屏幕 */
 html[data-dshm-keyboard] #root {
-  height: var(--dshm-viewport-height, 100dvh);
-  max-height: var(--dshm-viewport-height, 100dvh);
+  height: 100dvh;
+  max-height: 100dvh;
 }
 
 /* 窄屏下把过大的标题回收一点，长会话更好扫 */

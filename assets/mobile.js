@@ -59,16 +59,24 @@ window.__DSHM_JS_V = 'rb-20261206-2';
   if (inWebView) root.dataset.dshmWebview = '1';
   if (standalone || inWebView) root.dataset.dshmStandalone = '1';
 
+  // 只标记「键盘是否弹起」，不再用 visualViewport 高度去控制布局。
+  // 之前用 --dshm-viewport-height 驱动容器高度：键盘弹出 / 从后台恢复时
+  // vv.height 会先给一个过时的小值，导致输入框被顶到屏幕上方、下方留大片空白。
+  // 高度统一交给 CSS 的 100dvh（系统会正确跟随键盘），这里只维护一个状态属性。
   const vv = window.visualViewport;
   if (vv) {
+    let suppressUntil = 0;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') suppressUntil = Date.now() + 500;
+    }, { passive: true });
+
     const sync = () => {
-      root.style.setProperty('--dshm-viewport-height', `${Math.round(vv.height)}px`);
+      if (Date.now() < suppressUntil) return;
       const shrunk = vv.height + 80 < window.innerHeight;
       if (shrunk) root.dataset.dshmKeyboard = '1';
       else delete root.dataset.dshmKeyboard;
     };
     vv.addEventListener('resize', sync, { passive: true });
-    vv.addEventListener('scroll', sync, { passive: true });
     sync();
   }
 

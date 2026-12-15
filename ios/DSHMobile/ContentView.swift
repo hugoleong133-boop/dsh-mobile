@@ -907,6 +907,7 @@ struct WebContainer: UIViewRepresentable {
                              UIImagePickerControllerDelegate, UINavigationControllerDelegate,
                              WKDownloadDelegate, URLSessionDownloadDelegate {
         private let parent: WebContainer
+        weak var activeWebView: WKWebView?
         private var loadedKey = ""
         /// 本次加载页面的 host，用于媒体采集授权白名单（换页要跟着换）。
         private var trustedHost = ""
@@ -974,6 +975,7 @@ struct WebContainer: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             parent.failure = nil
+            activeWebView = webView
             startPinging(webView)
         }
 
@@ -1042,14 +1044,29 @@ struct WebContainer: UIViewRepresentable {
             try? FileManager.default.removeItem(at: dest)
             do { try FileManager.default.moveItem(at: location, to: dest) }
             catch { DispatchQueue.main.async { self.showDownloadError(error.localizedDescription) }; return }
-            DispatchQueue.main.async { self.presentShare(dest) }
+            DispatchQueue.main.async {
+                self.activeWebView?.evaluateJavaScript("window.__dshmDlDone && window.__dshmDlDone();", completionHandler: nil)
+                self.presentShare(dest)
+            }
+        }
+
+        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                        didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+                        totalBytesExpectedToWrite: Int64) {
+            guard totalBytesExpectedToWrite > 0 else { return }
+            let p = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
+            let js = "window.__dshmDlProgress && window.__dshmDlProgress(\(p));"
+            DispatchQueue.main.async { self.activeWebView?.evaluateJavaScript(js, completionHandler: nil) }
         }
 
         func urlSession(_ session: URLSession,
                         task: URLSessionTask,
                         didCompleteWithError error: Error?) {
             if let e = error, (e as NSError).code != NSURLErrorCancelled {
-                DispatchQueue.main.async { self.showDownloadError(e.localizedDescription) }
+                DispatchQueue.main.async {
+                    self.activeWebView?.evaluateJavaScript("window.__dshmDlDone && window.__dshmDlDone(true);", completionHandler: nil)
+                    self.showDownloadError(e.localizedDescription)
+                }
             }
         }
 

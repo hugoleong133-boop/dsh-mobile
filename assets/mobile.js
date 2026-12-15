@@ -483,6 +483,52 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       return '';
     };
 
+    // 轻量本地预取：只在卡片子树里找 /api/file 链接（零网络请求）
+    const findApiUrlScoped = (root, name) => {
+      try {
+        const want = (name || '').toLowerCase();
+        const els = root.querySelectorAll('a[href],iframe[src],img[src],object[data],[data-href],[data-url],[data-path]');
+        for (const el of els) {
+          const cands = [el.getAttribute('href'), el.getAttribute('src'), el.getAttribute('data'),
+                         el.getAttribute('data-href'), el.getAttribute('data-url'), el.getAttribute('data-path')];
+          for (const c of cands) {
+            if (!c) continue;
+            try {
+              const u = new URL(c, location.href);
+              if (u.pathname.indexOf('/api/file') < 0) continue;
+              const pth = u.searchParams.get('path') || '';
+              if (pth && pth.toLowerCase().endsWith(want)) return u.href;
+            } catch (e) {}
+          }
+        }
+      } catch (e) {}
+      return '';
+    };
+
+    // 下载进度浮层（纯本地 DOM，无网络开销）
+    let _dlToast = null;
+    const dlToast = (text) => {
+      try {
+        if (!_dlToast) {
+          _dlToast = document.createElement('div');
+          _dlToast.id = 'dshm-dl-toast';
+          _dlToast.style.cssText = 'position:fixed;left:50%;bottom:80px;transform:translateX(-50%);'
+            + 'background:rgba(0,0,0,.78);color:#fff;padding:8px 16px;border-radius:16px;font-size:13px;'
+            + 'z-index:2147483000;pointer-events:none';
+          document.body.appendChild(_dlToast);
+        }
+        _dlToast.textContent = text;
+        _dlToast.style.display = '';
+      } catch (e) {}
+    };
+    window.__dshmDlProgress = (p) => { try { dlToast('下载中 ' + Math.round(p * 100) + '%'); } catch (e) {} };
+    window.__dshmDlDone = (err) => {
+      try {
+        dlToast(err ? '下载失败' : '已下载，正在打开…');
+        setTimeout(() => { try { if (_dlToast) _dlToast.style.display = 'none'; } catch (e) {} }, 1800);
+      } catch (e) {}
+    };
+
     const report = (payload) => {
       try {
         fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -498,7 +544,7 @@ window.__DSHM_JS_V = 'rb-20261206-2';
         path: btn.getAttribute('data-path') || pathFor(btn.getAttribute('data-name') || ''),
         href: location.href, ts: Date.now() });
       const name = btn.getAttribute('data-name') || '';
-      let url = findApiUrl(name);
+      let url = btn.getAttribute('data-url') || findApiUrl(name);
       if (!url) {
         const p0 = btn.getAttribute('data-path') || pathFor(name)
           || (window.__dshmPathOf ? window.__dshmPathOf(name) : '');
@@ -520,6 +566,7 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       report({ type: 'cardbtnurl', name, url: url.slice(0, 300), cached: (window.__dshmPathOf ? window.__dshmPathOf(name) : ''), ts: Date.now() });
       const prev = btn.textContent;
       btn.textContent = '…';
+      try { dlToast('开始下载…'); } catch (e) {}
       try {
         const h = window.webkit && window.webkit.messageHandlers;
         if (window.__DSHM_NATIVE_DL__ && h && h.dshmDownload) {
@@ -528,6 +575,7 @@ window.__DSHM_JS_V = 'rb-20261206-2';
           const res = await fetch(url, { credentials: 'include' });
           if (!res.ok) throw new Error('HTTP ' + res.status);
           h.dshmSave.postMessage({ name, data: b64(await res.arrayBuffer()) });
+          try { window.__dshmDlDone && window.__dshmDlDone(); } catch (e) {}
         } else {
           throw new Error('App 未提供保存通道');
         }
@@ -745,6 +793,7 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       btn.type = 'button';
       btn.setAttribute('data-dshm-carddl', '1');
       btn.setAttribute('data-name', name);
+      try { const lu = findApiUrlScoped(card, name); if (lu) btn.setAttribute('data-url', lu); } catch (e) {}
       btn.textContent = '⤓';
       btn.title = '保存到手机';
       // ---- 绝对定位在卡片内部（卡片强制 relative）----

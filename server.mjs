@@ -893,6 +893,9 @@ function handle(req, res) {
             'C:' + path.sep + 'Users' + path.sep + '14299' + path.sep + 'Downloads'].map((x) => path.resolve(x));
   })();
 
+  // 名字→路径 内存表：命中过就不再扫盘（最多 200 条）
+  const FIND_MEMO = new Map();
+
   if (pathname === '/__m/find') {
     if (!authedOrPin(req, url)) {
       res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });
@@ -906,6 +909,16 @@ function handle(req, res) {
       return;
     }
     const want = name.toLowerCase();
+
+    const memoPath = FIND_MEMO.get(want);
+    if (memoPath) {
+      try {
+        const st = statSync(memoPath);
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(JSON.stringify({ ok: true, name, memo: true, results: [{ path: memoPath, size: st.size, mtime: st.mtimeMs }] }));
+        return;
+      } catch { FIND_MEMO.delete(want); }
+    }
     const skip = new Set(['node_modules', '.git', '$Recycle.Bin', 'System Volume Information',
       'Windows', 'Program Files', 'Program Files (x86)', 'AppData', '.cache', 'dist', 'build']);
     const found = [];
@@ -933,6 +946,9 @@ function handle(req, res) {
       queue = next;
     }
     found.sort((a, b) => b.mtime - a.mtime);
+    if (found.length && found[0]) {
+      try { if (FIND_MEMO.size > 200) FIND_MEMO.clear(); FIND_MEMO.set(want, found[0].path); } catch {}
+    }
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
     res.end(JSON.stringify({ ok: true, name, root: FIND_ROOTS, results: found.slice(0, 5) }));
     return;

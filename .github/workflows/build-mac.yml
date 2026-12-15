@@ -79,6 +79,19 @@ jobs:
       # 用 DMG 而不是 zip：zip 对中文文件名需要 UTF-8 标志位，
       # ditto/zip 在部分情况下不写这个标志，解压出来会变成乱码目录名。
       # hdiutil 走 HFS+/APFS，文件名原生支持 Unicode，不会出错。
+      # 未签名的 app 从网上下载会带 quarantine 属性，
+      # Gatekeeper 直接报「已损坏，无法打开，请移到废纸篓」。
+      # 做一个 ad-hoc 签名（codesign --sign -），签名就有效了：
+      # 提示会变成「无法验证开发者」，可以在 系统设置→隐私与安全性 里点「仍要打开」。
+      - name: Ad-hoc sign the app
+        working-directory: macos
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release/DSHDesktop.app"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv --verbose=2 "$APP" 2>&1 | head -20
+
       # 产物级验证：直接检查编译出来的二进制里有没有「屏幕方向」相关代码。
       # 源码里有不等于编译进去了（可能被 target 排除、改错文件等），
       # 所以这里读真实产物，缺失就让构建失败，避免发出去的包缺功能。

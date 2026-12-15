@@ -27,10 +27,12 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -48,18 +50,20 @@ import java.util.UUID;
 public class MainActivity extends Activity {
 
     private static final String PREFS = "dshm";
-    private static final String K_TARGETS = "targets";   // JSON 数组
+    private static final String K_TARGETS = "targets";
     private static final int REQ_FILE = 1001;
+    private static final String[] CH_KEYS = {"lan", "tailnet", "funnel"};
+    private static final String[] CH_TITLES = {"局域网", "tailnet", "Funnel"};
 
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private LinearLayout home;
     private final List<JSONObject> targets = new ArrayList<>();
+    private String activeTargetId = "";
+    private String activeChannel = "";
     private WebView web;
-    private TextView latencyPill;
+    private TextView latencyBadge;
     private Thread pingThread;
     private volatile boolean pinging = false;
     private ValueCallback<Uri[]> filePathCallback;
-    private String currentUrl = "";
 
     private static final String SHIM = "(function(){"
         + "if(window.__DSHM_ANDROID_SHIM__)return;window.__DSHM_ANDROID_SHIM__=true;"
@@ -72,15 +76,24 @@ public class MainActivity extends Activity {
         + "window.webkit.messageHandlers.dshmMicEnd=mk('dshmMicEnd');"
         + "})();";
 
-    @Override
-    protected void onCreate(Bundle b) {
+    @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 9);
         loadTargets();
-        showHome();
+        if (targets.isEmpty()) {
+            try {
+                JSONObject t = new JSONObject();
+                t.put("id", UUID.randomUUID().toString());
+                t.put("name", "天機系統");
+                t.put("channels", new JSONObject());
+                targets.add(t);
+                saveTargets();
+            } catch (Exception ignored) {}
+        }
+        showTargets();
     }
 
-    // ================= 数据层 =================
+    // ================= 数据 =================
     private void loadTargets() {
         targets.clear();
         try {
@@ -100,146 +113,140 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
-    private JSONObject findTarget(String id) {
+    private JSONObject targetById(String id) {
         for (JSONObject o : targets) if (id.equals(o.optString("id"))) return o;
         return null;
     }
 
-    // ================= 首页（三通道卡片，仿 iOS） =================
-    private void showHome() {
-        pinging = false;
+    private int configuredCount(JSONObject t) {
+        JSONObject ch = t.optJSONObject("channels");
+        if (ch == null) return 0;
+        int n = 0;
+        for (String k : CH_KEYS) if (!ch.optString(k, "").trim().isEmpty()) n++;
+        return n;
+    }
+
+    private int dp(int v) { return Math.round(getResources().getDisplayMetrics().density * v); }
+
+    private TextView tv(String s, int color, int size) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextColor(color);
+        t.setTextSize(size);
+        return t;
+    }
+
+    // ================= 首页：软件列表 =================
+    private void showTargets() {
+        stopPing();
         web = null;
-        loadTargets();
-        if (targets.isEmpty()) {
-            try {
-                JSONObject t = new JSONObject();
-                t.put("id", "dsh");
-                t.put("name", "天機系統");
-                t.put("channels", new JSONObject());
-                targets.add(t);
-                saveTargets();
-            } catch (Exception ignored) {}
-        }
-        final JSONObject target = targets.get(0);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.parseColor("#0E0E12"));
-        int pad = dp(18);
-        root.setPadding(pad, dp(26), pad, pad);
+        int pad = dp(16);
+        root.setPadding(pad, dp(28), pad, pad);
 
-        // 顶部：返回（关闭）/标题
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView back = new TextView(this);
-        back.setText("‹ 返回");
-        back.setTextColor(Color.parseColor("#4C9BFF"));
-        back.setTextSize(17);
-        back.setPadding(0, dp(4), 0, dp(4));
-        back.setOnClickListener(v -> finish());
-        top.addView(back, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView gear = new TextView(this);
-        gear.setText("⚙");
-        gear.setTextSize(24);
-        gear.setTextColor(Color.WHITE);
-        gear.setPadding(dp(8), dp(2), dp(8), dp(2));
-        gear.setOnClickListener(v -> editChannels(target));
-        top.addView(gear);
-        root.addView(top);
-
-        TextView title = new TextView(this);
-        title.setText(target.optString("name", "天機系統"));
-        title.setTextSize(34);
-        title.setTextColor(Color.WHITE);
+        TextView title = tv("软件", Color.WHITE, 30);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setPadding(0, dp(10), 0, dp(18));
         root.addView(title);
 
-        root.addView(channelCard(target, "lan", "局域网", "📶", "#3B82F6"));
-        root.addView(channelCard(target, "funnel", "Funnel", "🛰", "#8B5CF6"));
-        root.addView(channelCard(target, "tailnet", "tailnet", "🌐", "#22C55E"));
+        TextView sub = tv("点软件 → 选通道 → 连接", Color.parseColor("#8A8A93"), 13);
+        sub.setPadding(0, dp(4), 0, dp(12));
+        root.addView(sub);
+
+        ListView lv = new ListView(this);
+        lv.setDivider(null);
+        lv.setDividerHeight(dp(10));
+        lv.setCacheColorHint(Color.TRANSPARENT);
+        ArrayAdapter<String> ad = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, new ArrayList<>()) {
+            @Override public View getView(int position, View cv, ViewGroup parent) {
+                JSONObject t = targets.get(position);
+                LinearLayout box = new LinearLayout(MainActivity.this);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setPadding(dp(16), dp(14), dp(16), dp(14));
+                box.setBackgroundColor(Color.parseColor("#1B1B21"));
+                TextView n = tv(t.optString("name", "未命名"), Color.WHITE, 18);
+                n.setTypeface(Typeface.DEFAULT_BOLD);
+                int c = configuredCount(t);
+                TextView s = tv(c > 0 ? (c + " 条通道已配置") : "未配置地址", Color.parseColor("#8A8A93"), 13);
+                box.addView(n); box.addView(s);
+                return box;
+            }
+        };
+        lv.setAdapter(ad);
+        lv.setOnItemClickListener((parent, view, pos, id) -> showChannels(targets.get(pos)));
+        lv.setOnItemLongClickListener((parent, view, pos, id) -> { targetMenu(targets.get(pos)); return true; });
+
+        // 数据变化后刷新
+        Runnable refresh = () -> { ad.clear(); for (int i = 0; i < targets.size(); i++) ad.add(""); ad.notifyDataSetChanged(); };
+        lv.setTag(refresh);
+        root.addView(lv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        Button add = new Button(this);
+        add.setText("＋ 添加软件");
+        add.setOnClickListener(v -> addTargetDialog(refresh));
+        root.addView(add);
 
         setContentView(root);
+        refresh.run();
     }
 
-    private View channelCard(final JSONObject target, final String key, String label, String emoji, String colorHex) {
-        JSONObject ch = target.optJSONObject("channels");
-        String url = ch == null ? "" : ch.optString(key, "").trim();
-
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(dp(14), dp(14), dp(14), dp(14));
-        card.setBackgroundColor(Color.parseColor("#1B1B21"));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(12);
-        card.setLayoutParams(lp);
-
-        TextView icon = new TextView(this);
-        icon.setText(emoji);
-        icon.setTextSize(22);
-        icon.setGravity(Gravity.CENTER);
-        icon.setBackgroundColor(Color.parseColor("#26262E"));
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(44), dp(44));
-        ilp.rightMargin = dp(12);
-        card.addView(icon, ilp);
-
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        TextView name = new TextView(this);
-        name.setText(label);
-        name.setTextColor(Color.WHITE);
-        name.setTextSize(17);
-        name.setTypeface(Typeface.DEFAULT_BOLD);
-        TextView sub = new TextView(this);
-        sub.setText(url.isEmpty() ? "未配置（点此填写）" : url);
-        sub.setTextColor(url.isEmpty() ? Color.parseColor("#FFB86B") : Color.parseColor("#8A8A93"));
-        sub.setTextSize(13);
-        sub.setSingleLine(true);
-        sub.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        texts.addView(name);
-        texts.addView(sub);
-        card.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView arrow = new TextView(this);
-        arrow.setText("›");
-        arrow.setTextSize(24);
-        arrow.setTextColor(Color.parseColor("#6B6B76"));
-        card.addView(arrow);
-
-        card.setOnClickListener(v -> {
-            String u = "";
-            JSONObject c = target.optJSONObject("channels");
-            if (c != null) u = c.optString(key, "").trim();
-            if (u.isEmpty()) { editChannels(target); return; }
-            connect(label, u);
-        });
-        return card;
+    private void addTargetDialog(Runnable refresh) {
+        EditText et = new EditText(this);
+        et.setHint("软件名称，例如 DSH");
+        new AlertDialog.Builder(this).setTitle("添加软件").setView(et)
+            .setPositiveButton("添加", (d, w) -> {
+                try {
+                    JSONObject t = new JSONObject();
+                    t.put("id", UUID.randomUUID().toString());
+                    String nm = et.getText().toString().trim();
+                    t.put("name", nm.isEmpty() ? "DSH" : nm);
+                    t.put("channels", new JSONObject());
+                    targets.add(t);
+                    saveTargets();
+                    refresh.run();
+                } catch (Exception ignored) {}
+            })
+            .setNegativeButton("取消", null).show();
     }
 
-    private void editTargetMenu(JSONObject t) {
-        String[] items = {"编辑通道", "重命名", "删除"};
-        new AlertDialog.Builder(this)
-            .setTitle(t.optString("name", "软件"))
+    private void targetMenu(JSONObject t) {
+        String[] items = {"编辑软件 / 通道", "重命名", "删除"};
+        new AlertDialog.Builder(this).setTitle(t.optString("name", "软件"))
             .setItems(items, (d, i) -> {
                 if (i == 0) editChannels(t);
-                else if (i == 1) renameTarget(t);
-                else {
-                    targets.remove(t);
-                    saveTargets();
-                    showHome();
-                }
+                else if (i == 1) {
+                    EditText et = new EditText(this);
+                    et.setText(t.optString("name", ""));
+                    new AlertDialog.Builder(this).setTitle("重命名").setView(et)
+                        .setPositiveButton("保存", (dd, w) -> { try { t.put("name", et.getText().toString().trim()); saveTargets(); showTargets(); } catch (Exception ignored) {} })
+                        .setNegativeButton("取消", null).show();
+                } else { targets.remove(t); saveTargets(); showTargets(); }
             }).show();
     }
 
-    private void renameTarget(JSONObject t) {
-        EditText et = new EditText(this);
-        et.setText(t.optString("name", ""));
-        new AlertDialog.Builder(this).setTitle("重命名").setView(et)
-            .setPositiveButton("保存", (d, w) -> {
-                try { t.put("name", et.getText().toString().trim()); saveTargets(); showHome(); } catch (Exception ignored) {}
-            }).setNegativeButton("取消", null).show();
+    // ================= 通道列表 =================
+    private void showChannels(JSONObject target) {
+        JSONObject ch = target.optJSONObject("channels");
+        if (ch == null) ch = new JSONObject();
+        final JSONObject t = target;
+        final JSONObject c = ch;
+        String[] labels = new String[3];
+        final String[] vals = new String[3];
+        for (int i = 0; i < 3; i++) {
+            String u = c.optString(CH_KEYS[i], "").trim();
+            vals[i] = u;
+            labels[i] = CH_TITLES[i] + "\n" + (u.isEmpty() ? "未配置（点此填写）" : u);
+        }
+        new AlertDialog.Builder(this).setTitle(t.optString("name", "通道"))
+            .setItems(labels, (d, i) -> {
+                if (vals[i].isEmpty()) editChannels(t);
+                else connect(t, CH_KEYS[i]);
+            })
+            .setNeutralButton("通道设置", (d, w) -> editChannels(t))
+            .setNegativeButton("返回", null)
+            .show();
     }
 
     private void editChannels(JSONObject t) {
@@ -247,92 +254,45 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(16);
         box.setPadding(pad, pad, pad, pad);
-
         JSONObject ch = t.optJSONObject("channels");
         if (ch == null) ch = new JSONObject();
 
-        final EditText lan = new EditText(this);
-        lan.setHint("局域网，例如 192.168.1.124:8765");
-        lan.setText(ch.optString("lan", ""));
-        final EditText tailnet = new EditText(this);
-        tailnet.setHint("tailnet，例如 http://xxx.ts.net:8765");
-        tailnet.setText(ch.optString("tailnet", ""));
-        final EditText funnel = new EditText(this);
-        funnel.setHint("Funnel，例如 https://xxx.ts.net");
-        funnel.setText(ch.optString("funnel", ""));
-
-        final EditText pin = new EditText(this);
-        pin.setHint("PIN（6 位，配对用）");
-        pin.setInputType(InputType.TYPE_CLASS_NUMBER);
-        pin.setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString("pin", ""));
-
-        TextView l0 = new TextView(this); l0.setText("PIN"); l0.setTextColor(Color.GRAY);
-        TextView l1 = new TextView(this); l1.setText("局域网"); l1.setTextColor(Color.GRAY);
-        TextView l2 = new TextView(this); l2.setText("tailnet"); l2.setTextColor(Color.GRAY);
-        TextView l3 = new TextView(this); l3.setText("Funnel"); l3.setTextColor(Color.GRAY);
-        box.addView(l0); box.addView(pin);
-        box.addView(l1); box.addView(lan);
-        box.addView(l2); box.addView(tailnet);
-        box.addView(l3); box.addView(funnel);
-
-        new AlertDialog.Builder(this).setTitle("编辑通道").setView(box)
+        final EditText[] eds = new EditText[3];
+        for (int i = 0; i < 3; i++) {
+            TextView lab = tv(CH_TITLES[i], Color.GRAY, 12);
+            EditText e = new EditText(this);
+            e.setHint(i == 0 ? "http://192.168.1.124:8765/?k=338599" : (i == 1 ? "http://xxx.ts.net:8765/?k=338599" : "https://xxx.ts.net/?k=338599"));
+            e.setText(ch.optString(CH_KEYS[i], ""));
+            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+            eds[i] = e;
+            box.addView(lab); box.addView(e);
+        }
+        new AlertDialog.Builder(this).setTitle("通道设置").setView(box)
             .setPositiveButton("保存", (d, w) -> {
                 try {
                     JSONObject c = new JSONObject();
-                    c.put("lan", lan.getText().toString().trim());
-                    c.put("tailnet", tailnet.getText().toString().trim());
-                    c.put("funnel", funnel.getText().toString().trim());
+                    for (int i = 0; i < 3; i++) c.put(CH_KEYS[i], eds[i].getText().toString().trim());
                     t.put("channels", c);
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                        .putString("pin", pin.getText().toString().trim()).apply();
                     saveTargets();
-                    showHome();
+                    showTargets();
                 } catch (Exception ignored) {}
             })
-            .setNegativeButton("取消", null)
-            .show();
+            .setNegativeButton("取消", null).show();
     }
 
-    private void chooseChannel(JSONObject t) {
-        JSONObject ch = t.optJSONObject("channels");
-        if (ch == null) ch = new JSONObject();
-        final String[] labels = new String[3];
-        final String[] urls = new String[3];
-        String[] keys = {"lan", "tailnet", "funnel"};
-        String[] titles = {"局域网", "tailnet", "Funnel"};
-        List<String> items = new ArrayList<>();
-        for (int i = 0; i < 3; i++) {
-            String u = ch.optString(keys[i], "").trim();
-            if (!u.isEmpty()) {
-                urls[items.size()] = u;
-                labels[items.size()] = titles[i];
-                items.add(titles[i] + "\n" + u);
-            }
-        }
-        if (items.isEmpty()) { editChannels(t); return; }
-        final int count = items.size();
-        new AlertDialog.Builder(this).setTitle("选择通道")
-            .setItems(items.toArray(new String[0]), (d, i) -> {
-                if (i < count) connect(t.optString("name", "DSH"), urls[i]);
-            })
-            .setNeutralButton("编辑通道", (d, w) -> editChannels(t))
-            .show();
-    }
-
-    // ================= 连接 =================
-    private void connect(String title, String raw) {
-        String url = raw.trim();
+    // ================= 会话（WebView） =================
+    private void connect(JSONObject target, String channelKey) {
+        JSONObject ch = target.optJSONObject("channels");
+        String url = ch == null ? "" : ch.optString(channelKey, "").trim();
+        if (url.isEmpty()) return;
         if (!url.startsWith("http://") && !url.startsWith("https://")) url = "http://" + url;
-        String pin = getSharedPreferences(PREFS, MODE_PRIVATE).getString("pin", "");
-        if (!pin.isEmpty() && !url.contains("k=")) {
-            url = url + (url.contains("?") ? "&" : "?") + "k=" + pin;
-        }
-        currentUrl = url;
-        buildWeb(title, url);
+        activeTargetId = target.optString("id");
+        activeChannel = channelKey;
+        showSession(url);
     }
 
-    private void buildWeb(String title, String url) {
-        pinging = false;
+    private void showSession(String url) {
+        stopPing();
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#0E0E12"));
 
@@ -356,7 +316,7 @@ public class MainActivity extends Activity {
             @Override public void onPageStarted(WebView v, String u, android.graphics.Bitmap f) { v.evaluateJavascript(SHIM, null); }
             @Override public void onPageFinished(WebView v, String u) { v.evaluateJavascript(SHIM, null); }
             @Override public void onReceivedError(WebView v, WebResourceRequest req, WebResourceError err) {
-                if (req.isForMainFrame()) showError(url, String.valueOf(err.getDescription()));
+                if (req.isForMainFrame()) showFailure(String.valueOf(err.getDescription()), url);
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
                 Uri u = req.getUrl();
@@ -384,43 +344,56 @@ public class MainActivity extends Activity {
 
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // 顶栏：返回 + 延迟
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(10), dp(8), dp(10), dp(8));
-        bar.setBackgroundColor(Color.parseColor("#CC16161C"));
-
-        TextView back = new TextView(this);
-        back.setText("‹ " + title);
-        back.setTextColor(Color.WHITE);
-        back.setTextSize(15);
-        back.setPadding(dp(6), dp(4), dp(12), dp(4));
-        back.setOnClickListener(v -> showHome());
-        bar.addView(back, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        latencyPill = new TextView(this);
-        latencyPill.setText("… ms");
-        latencyPill.setTextColor(Color.parseColor("#B8FFD8"));
-        latencyPill.setTextSize(13);
-        latencyPill.setPadding(dp(10), dp(4), dp(10), dp(4));
-        latencyPill.setBackgroundColor(Color.parseColor("#33FFFFFF"));
-        bar.addView(latencyPill);
-
-        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.gravity = Gravity.TOP;
-        root.addView(bar, blp);
+        // 顶部中央：延迟胶囊（点击 = 菜单）
+        latencyBadge = new TextView(this);
+        latencyBadge.setText("● 连接中…");
+        latencyBadge.setTextColor(Color.parseColor("#B8FFD8"));
+        latencyBadge.setTextSize(13);
+        latencyBadge.setPadding(dp(14), dp(6), dp(14), dp(6));
+        latencyBadge.setBackgroundColor(Color.parseColor("#B316161C"));
+        latencyBadge.setOnClickListener(v -> showSessionMenu());
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        lp.topMargin = dp(6);
+        root.addView(latencyBadge, lp);
 
         setContentView(root);
         web.loadUrl(url);
         startPing(url);
     }
 
-    private void showError(String url, String msg) {
-        String html = "<html><body style='background:#0E0E12;color:#ddd;font-family:sans-serif;padding:28px'>"
-            + "<h3>连接失败</h3><p style='color:#f88'>" + msg + "</p>"
-            + "<p style='color:#888;font-size:13px'>地址：" + url + "</p>"
-            + "<p><a style='color:#7ab8ff' href='" + url + "'>点此重试</a></p>"
+    private void showSessionMenu() {
+        JSONObject t = targetById(activeTargetId);
+        String name = t == null ? "" : t.optString("name", "");
+        String chan = activeChannel;
+        String title = name + " · " + (chan.equals("lan") ? "局域网" : chan);
+
+        List<String> items = new ArrayList<>();
+        List<Runnable> acts = new ArrayList<>();
+        items.add("重新加载"); acts.add(() -> web.reload());
+        if (t != null) {
+            JSONObject ch = t.optJSONObject("channels");
+            for (String k : CH_KEYS) {
+                if (k.equals(activeChannel)) continue;
+                if (ch != null && !ch.optString(k, "").trim().isEmpty()) {
+                    final String kk = k;
+                    items.add("切换到 " + (k.equals("lan") ? "局域网" : k));
+                    acts.add(() -> connect(t, kk));
+                }
+            }
+        }
+        items.add("切换软件"); acts.add(() -> showTargets());
+        if (t != null) { items.add("通道设置"); acts.add(() -> editChannels(t)); }
+        items.add("在浏览器打开"); acts.add(() -> { if (web != null) { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(web.getUrl()))); } catch (Exception ignored) {} } });
+
+        new AlertDialog.Builder(this).setTitle(title).setItems(items.toArray(new String[0]), (d, i) -> acts.get(i).run()).show();
+    }
+
+    private void showFailure(String msg, String url) {
+        String html = "<html><body style='background:#0E0E12;color:#ddd;font-family:sans-serif;padding:24px'>"
+            + "<h3>打不开这个地址</h3><p style='color:#f88'>" + msg + "</p>"
+            + "<p style='color:#888;font-size:12px;word-break:break-all'>" + url + "</p>"
+            + "<p><a style='color:#7ab8ff' href='" + url + "'>重试</a></p>"
             + "</body></html>";
         if (web != null) web.loadDataWithBaseURL(url, html, "text/html", "utf-8", null);
     }
@@ -440,25 +413,25 @@ public class MainActivity extends Activity {
                 int code = -1;
                 try {
                     HttpURLConnection c = (HttpURLConnection) new URL(statusUrl).openConnection();
-                    c.setConnectTimeout(3000);
-                    c.setReadTimeout(4000);
+                    c.setConnectTimeout(3000); c.setReadTimeout(4000);
                     String ck = CookieManager.getInstance().getCookie(statusUrl);
                     if (ck != null) c.setRequestProperty("Cookie", ck);
-                    code = c.getResponseCode();
-                    c.disconnect();
+                    code = c.getResponseCode(); c.disconnect();
                 } catch (Exception ignored) {}
                 long dt = System.currentTimeMillis() - t0;
-                final String text = (code > 0 ? (dt + " ms") : "×");
+                final String text = code > 0 ? ("● " + dt + " ms") : "● 未连接";
                 final int color = code > 0 ? Color.parseColor("#B8FFD8") : Color.parseColor("#FF9A9A");
-                ui.post(() -> { if (latencyPill != null) { latencyPill.setText(text); latencyPill.setTextColor(color); } });
+                ui.post(() -> { if (latencyBadge != null) { latencyBadge.setText(text); latencyBadge.setTextColor(color); } });
                 try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
             }
         });
         pingThread.start();
     }
 
-    @Override protected void onPause() { super.onPause(); pinging = false; if (web != null) web.onPause(); }
-    @Override protected void onResume() { super.onResume(); if (web != null) { web.onResume(); if (!currentUrl.isEmpty() && pingThread != null && !pingThread.isAlive()) startPing(currentUrl); } }
+    private void stopPing() { pinging = false; }
+
+    @Override protected void onPause() { super.onPause(); stopPing(); if (web != null) web.onPause(); }
+    @Override protected void onResume() { super.onResume(); if (web != null) { web.onResume(); startPing(web.getUrl()); } }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         if (req == REQ_FILE) {
@@ -473,11 +446,9 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (web != null) { showHome(); return; }
+        if (web != null) { showTargets(); return; }
         super.onBackPressed();
     }
-
-    private int dp(int v) { return Math.round(getResources().getDisplayMetrics().density * v); }
 
     // ================= JS 桥 =================
     class Bridge {
@@ -503,8 +474,7 @@ public class MainActivity extends Activity {
         try {
             URL u = new URL(urlStr);
             HttpURLConnection c = (HttpURLConnection) u.openConnection();
-            c.setConnectTimeout(15000);
-            c.setReadTimeout(60000);
+            c.setConnectTimeout(15000); c.setReadTimeout(60000);
             String cookie = CookieManager.getInstance().getCookie(urlStr);
             if (cookie != null) c.setRequestProperty("Cookie", cookie);
             c.connect();
@@ -536,8 +506,7 @@ public class MainActivity extends Activity {
             Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
             if (uri == null) { toastOnUi("无法创建文件"); return null; }
             try (OutputStream out = getContentResolver().openOutputStream(uri)) {
-                byte[] buf = new byte[65536];
-                int n;
+                byte[] buf = new byte[65536]; int n;
                 while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                 out.flush();
             }

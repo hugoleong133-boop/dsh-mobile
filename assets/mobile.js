@@ -1321,7 +1321,9 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       if (model && mic && model.parentNode !== mic.parentNode) { try { mic.parentNode.insertBefore(model, mic); } catch (e) {} }
       // 发送 → 原来模型列表的位置（standardControls）
       if (std && send && send.parentNode !== std) { try { std.appendChild(send); } catch (e) {} }
-      if (send) { try { send.style.position = 'relative'; send.style.top = '-18px'; } catch (e) {} }
+      if (send) { try { send.style.position = 'relative'; send.style.top = '-30px'; } catch (e) {} }
+      var _tr = root.querySelector('[class*="_trailing"]');
+      if (_tr) { try { _tr.style.marginBottom = '-12px'; } catch (e) {} }
       // 上下文 → 回 dock 原位
       if (dockEl && meter && meter.parentNode !== dockEl) { try { dockEl.appendChild(meter); } catch (e) {} }
 

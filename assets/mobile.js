@@ -1327,7 +1327,7 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       // 上下文 → 回 dock 原位
       if (dockEl && meter && meter.parentNode !== dockEl) { try { dockEl.appendChild(meter); } catch (e) {} }
 
-      if (tools && !window.__dshmFinalOrderDone) {
+      if (tools) {
         try {
           var items = [];
           (function rec(el) {
@@ -1344,7 +1344,6 @@ window.__DSHM_JS_V = 'rb-20261206-2';
           var seq = [addBtn, shot, photo, hook, qa, modes, rewind, clean, mic, tts, model];
           items.forEach(function (it) { it.style.order = '999'; });
           seq.forEach(function (el, i) { if (el) el.style.order = String(i); });
-          window.__dshmFinalOrderDone = true;
         } catch (e) {}
       }
     } catch (e) {}

@@ -212,6 +212,21 @@ html[data-dshm-keyboard] #root {
   }
 }
 
+/* dshm-composer-fixed-order 2026-12-16 23:15: 用 CSS order 写死 composer 顺序（重渲染不掉、不用 JS 每 1.2s 重贴） */
+@media (max-width: 560px) {
+  [class*='GRgSLq_tools'] [class*='_add'] { order: 0 !important; }
+  .dsh-shot-root { order: 1 !important; }
+  .dsh-photo-root { order: 2 !important; }
+  .xsdsh-clean-switch-items { order: 3 !important; }
+  [data-dshm-qa='1'] { order: 4 !important; }
+  [class*='GRgSLq_modes'] { order: 5 !important; }
+  .xsdsh-rewind-wrap { order: 6 !important; }
+  .xsdsh-clean-switch-wrap { order: 7 !important; }
+  button[aria-label*='语音输入'] { order: 8 !important; }
+  .dsh-tts-auto-pill { order: 9 !important; }
+  [class*='_9r0rkG_root'] { order: 10 !important; }
+}
+
 /* ---- Android-only extras (not in iPhone mobile.css) ---- */
 html, body { max-width: 100vw; overflow-x: hidden; }
 

@@ -1301,19 +1301,30 @@ window.__DSHM_JS_V = 'rb-20261206-2';
         if (el && el.parentNode !== tools) { tools.appendChild(el); }
       });
 
-      // 图三 发送键 ↔ 图四 上下文%：对调（meter → tools 第二行，send → dock 原位）
+      // ---- 最终布局（2026-12-16 22:50 用户指定）----
+      // 行1: + 截图 相册 Hook 提问引导 完全权限
+      // 行2: 回退 清洗面板 模型列表 麦克风 自动朗读
+      // dock: 统计 · 上下文% · 发送
       var dockEl = root.parentElement ? root.parentElement.querySelector('[class*="_dock"]') : null;
-      var meter = ctxMeter(root) || document.querySelector('[class*="A6Bq1a_root"]');
+      var meter = root.querySelector('[class*="A6Bq1a_root"]') || ctxMeter(root);
       var send = root.querySelector('[class*="_primary"]');
-      if (meter && send && dockEl && meter.parentNode !== tools) {
-        tools.appendChild(meter);
-        dockEl.appendChild(send);
-      }
-
-      // 图一 麦克风 ↔ 图二 完全权限：用 flex order 对调（换 DOM 节点会打乱整行）
+      var std = root.querySelector('[class*="_standardControls"]');
       var modes = root.querySelector('[class*="_modes"]');
       var mic = root.querySelector('button[aria-label*="语音输入"]') || root.querySelector('button[aria-label*="语音"]');
-      if (modes && mic && tools && !window.__dshmOrderSwapDone) {
+      var model = root.querySelector('[class*="_9r0rkG_root"]');
+      var tts = root.querySelector('.dsh-tts-auto-pill');
+      var addBtn = root.querySelector('[class*="_add"]');
+      var shot = root.querySelector('.dsh-shot-root');
+      var photo = root.querySelector('.dsh-photo-root');
+
+      // 模型列表 → 麦克风前面
+      if (model && mic && model.parentNode !== mic.parentNode) { try { mic.parentNode.insertBefore(model, mic); } catch (e) {} }
+      // 发送 → 原来模型列表的位置（standardControls）
+      if (std && send && send.parentNode !== std) { try { std.appendChild(send); } catch (e) {} }
+      // 上下文 → 回 dock 原位
+      if (dockEl && meter && meter.parentNode !== dockEl) { try { dockEl.appendChild(meter); } catch (e) {} }
+
+      if (tools && !window.__dshmFinalOrderDone) {
         try {
           var items = [];
           (function rec(el) {
@@ -1324,22 +1335,13 @@ window.__DSHM_JS_V = 'rb-20261206-2';
               else if (c.getBoundingClientRect().width > 0) items.push(c);
             }
           })(tools);
-          items.sort(function (a, b) {
-            var ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
-            var ay = Math.round(ra.top / 6), by = Math.round(rb.top / 6);
-            return ay === by ? ra.left - rb.left : ay - by;
-          });
-          var iMic = -1, iMod = -1;
-          for (var k = 0; k < items.length; k++) {
-            if (items[k] === mic || items[k].contains(mic)) iMic = k;
-            if (items[k] === modes || items[k].contains(modes)) iMod = k;
-          }
-          if (iMic >= 0 && iMod >= 0 && iMic !== iMod) {
-            items.forEach(function (it, k) { it.style.order = String(k); });
-            items[iMic].style.order = String(iMod);
-            items[iMod].style.order = String(iMic);
-            window.__dshmOrderSwapDone = true;
-          }
+          var qa = Array.from(tools.querySelectorAll('div')).filter(function (e) {
+            return tx(e).indexOf('提问引导') >= 0 && e.getBoundingClientRect().width >= 120 && e.getBoundingClientRect().width <= 200;
+          })[0] || null;
+          var seq = [addBtn, shot, photo, hook, qa, modes, rewind, clean, model, mic, tts];
+          items.forEach(function (it) { it.style.order = '999'; });
+          seq.forEach(function (el, i) { if (el) el.style.order = String(i); });
+          window.__dshmFinalOrderDone = true;
         } catch (e) {}
       }
     } catch (e) {}

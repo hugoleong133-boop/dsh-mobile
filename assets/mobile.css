@@ -192,3 +192,8 @@ html[data-dshm-keyboard] #root {
   display: none !important;
   visibility: hidden !important;
 }
+
+/* dshm-tools-gap4: iOS composer 第一行要塞 6 个按钮，把 tools 的 gap 从 12 收到 4（2026-12-16） */
+@media (max-width: 560px) {
+  [class*='_tools'] { gap: 4px !important; }
+}

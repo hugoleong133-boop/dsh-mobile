@@ -197,3 +197,9 @@ html[data-dshm-keyboard] #root {
 @media (max-width: 560px) {
   [class*='_tools'] { gap: 4px !important; }
 }
+
+/* dshm-model-compact: 模型列表被移进 tools 后不受其实父容器限宽，会撑到 281px 把整行挤垮；
+   恢复它在 trailing 时的 46px 截断宽度（2026-12-16） */
+@media (max-width: 560px) {
+  [class*='_tools'] [class*='_9r0rkG_root'] { max-width: 46px !important; overflow: hidden !important; }
+}

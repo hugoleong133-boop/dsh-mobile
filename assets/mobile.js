@@ -1241,42 +1241,70 @@ window.__DSHM_JS_V = 'rb-20261206-2';
   }
 })();
 
-// ---------- iOS composer 结构探针 v2（2026-12-16 晚） ----------
+// ---------- iOS composer 重排（2026-12-16 晚，按用户要求） ----------
+// 需求：隐藏 白刃破甲v2(图一) 和 UNIT-02模型选择(图二)；Hook 拦截 移到 UNIT-02 原位；
+// 回退/清洗面板(图四) + 46%上下文表/发送键(图五) 移到第二行空余处。
+// 只改 iOS 的 mobile.js（Android 用 mobile-android.js，不受影响）。
 (function () {
-  if (sessionStorage.getItem('_iosComposerProbe2')) return;
-  function clsOf(e) { try { return String(e.className || '').slice(0, 90); } catch (x) { return ''; } }
-  function run() {
-    try {
-      var ta = document.querySelector('[contenteditable="true"], textarea');
-      if (!ta) { return; }
-      var anc = [];
-      var e = ta;
-      for (var i = 0; i < 8 && e; i++) { anc.push(e.tagName + '.' + clsOf(e)); e = e.parentElement; }
-      var out = [];
-      var seen = 0;
-      function walk(el, depth) {
-        if (seen > 110 || depth > 7) return;
-        seen++;
-        var r = el.getBoundingClientRect();
-        var tx = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24);
-        out.push({ d: depth, tag: el.tagName, c: clsOf(el), t: tx, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) });
-        for (var i = 0; i < el.children.length; i++) walk(el.children[i], depth + 1);
-      }
-      // 从 contenteditable 往上找最像 composer 容器的祖先（class 含 _row 或 _root）
-      var top = ta;
-      for (var k = 0; k < 8 && top; k++) {
-        var c = clsOf(top);
-        if (c.indexOf('_row') >= 0 || c.indexOf('_root') >= 0) break;
-        top = top.parentElement;
-      }
-      if (top) walk(top, 0);
-      fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ type: 'iosprobe', v1: 2, vw: window.innerWidth, vh: window.innerHeight,
-          ta: ta.tagName + '.' + clsOf(ta), ancestors: anc, top: top ? clsOf(top) : null, items: out }),
-        credentials: 'same-origin' }).catch(function () {});
-      sessionStorage.setItem('_iosComposerProbe2', '1');
-    } catch (er) {}
+  function tx(e) { return (e.textContent || '').replace(/\s+/g, ' ').trim(); }
+  function rootFromEditable() {
+    var ta = document.querySelector('[contenteditable="true"]');
+    if (!ta) return null;
+    var e = ta;
+    for (var i = 0; i < 8 && e; i++) {
+      var c = String(e.className || '');
+      if (c.indexOf('GRgSLq_root') >= 0) return e;
+      e = e.parentElement;
+    }
+    return null;
   }
-  setTimeout(run, 2600);
+  function whitePill(root) {
+    var cands = Array.from(root.querySelectorAll('span,div')).filter(function (e) {
+      return tx(e).replace(/\s/g, '') === '白刃破甲v2' && e.getBoundingClientRect().width >= 60;
+    });
+    if (!cands.length) return null;
+    var el = cands[0];
+    while (el.parentElement && tx(el.parentElement).replace(/\s/g, '') === '白刃破甲v2'
+           && el.parentElement.getBoundingClientRect().width <= 140) el = el.parentElement;
+    return el;
+  }
+  function ctxMeter(root) {
+    var dock = root.parentElement ? root.parentElement.querySelector('[class*="_dock"]') : null;
+    if (!dock) return null;
+    var b = Array.from(dock.querySelectorAll('button')).filter(function (x) { return /^\d+%$/.test(tx(x)); })[0];
+    if (!b) return null;
+    return b.closest('[class*="_root"]') || b;
+  }
+  function apply() {
+    try {
+      var root = rootFromEditable();
+      if (!root) return;
+      var tools = root.querySelector('[class*="_tools"]');
+      if (!tools) return;
+      var chip = root.querySelector('.u2-chip');
+      if (chip) chip.style.display = 'none';
+      var wp = whitePill(root);
+      if (wp) wp.style.display = 'none';
+
+      // Hook 拦截 → 原来 UNIT-02 的位置（chip 前）
+      var hook = root.querySelector('.xsdsh-clean-switch-items');
+      if (hook && chip && chip.parentNode) {
+        if (hook.parentNode !== chip.parentNode || hook.nextElementSibling !== chip) {
+          chip.parentNode.insertBefore(hook, chip);
+        }
+      }
+
+      // 回退 / 清洗面板 / 46% 上下文表 / 发送键 → 移到 tools 尾（第二行空余）
+      var rewind = root.querySelector('.xsdsh-rewind-wrap');
+      var clean = root.querySelector('.xsdsh-clean-switch-wrap');
+      var meter = ctxMeter(root);
+      var send = root.querySelector('[class*="_primary"]');
+      [rewind, clean, meter, send].forEach(function (el) {
+        if (el && el.parentNode !== tools) { tools.appendChild(el); }
+      });
+    } catch (e) {}
+  }
+  setInterval(apply, 1200);
+  setTimeout(apply, 800);
 })();
 

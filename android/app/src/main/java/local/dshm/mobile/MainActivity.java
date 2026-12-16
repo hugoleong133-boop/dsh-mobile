@@ -243,11 +243,6 @@ public class MainActivity extends Activity {
         top.addView(gear);
         root.addView(top);
 
-        TextView title = tv(t.optString("name", "天機系統"), Color.WHITE, 34);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setPadding(0, dp(6), 0, dp(10));
-        root.addView(title);
-
         TextView pill = tv("● 未连接", Color.parseColor("#9AA0A6"), 13);
         pill.setPadding(dp(14), dp(6), dp(14), dp(6));
         pill.setBackgroundColor(Color.parseColor("#1F1F26"));

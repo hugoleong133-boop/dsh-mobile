@@ -1321,6 +1321,7 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       if (model && mic && model.parentNode !== mic.parentNode) { try { mic.parentNode.insertBefore(model, mic); } catch (e) {} }
       // 发送 → 原来模型列表的位置（standardControls）
       if (std && send && send.parentNode !== std) { try { std.appendChild(send); } catch (e) {} }
+      if (send) { try { send.style.position = 'relative'; send.style.top = '-18px'; } catch (e) {} }
       // 上下文 → 回 dock 原位
       if (dockEl && meter && meter.parentNode !== dockEl) { try { dockEl.appendChild(meter); } catch (e) {} }
 
@@ -1338,7 +1339,7 @@ window.__DSHM_JS_V = 'rb-20261206-2';
           var qa = Array.from(tools.querySelectorAll('div')).filter(function (e) {
             return tx(e).indexOf('提问引导') >= 0 && e.getBoundingClientRect().width >= 120 && e.getBoundingClientRect().width <= 200;
           })[0] || null;
-          var seq = [addBtn, shot, photo, hook, qa, modes, rewind, clean, model, mic, tts];
+          var seq = [addBtn, shot, photo, hook, qa, modes, rewind, clean, mic, tts, model];
           items.forEach(function (it) { it.style.order = '999'; });
           seq.forEach(function (el, i) { if (el) el.style.order = String(i); });
           window.__dshmFinalOrderDone = true;

@@ -180,3 +180,18 @@ html, body { max-width: 100vw; overflow-x: hidden; }
   }
   [class*='_row'] { display: flex !important; flex-wrap: wrap !important; align-items: center; }
 }
+
+/* zoom-compact: 再缩一档整体尺寸，让每行能多塞几颗按钮、补掉右侧空位 */
+@media (max-width: 620px) {
+  [class*='_row'] { zoom: 0.82; }
+  [class*='_tools'] > *, [class*='_trailing'] > *, [class*='_standardControls'] > * { margin: 0 !important; }
+  [class*='_tools'] button, [class*='_trailing'] button, [class*='_standardControls'] button {
+    padding: 0 5px !important;
+    font-size: 11.5px !important;
+    height: 24px !important;
+    min-height: 24px !important;
+  }
+  [class*='_tools'] svg, [class*='_trailing'] svg, [class*='_standardControls'] svg {
+    width: 14px !important; height: 14px !important;
+  }
+}

@@ -147,14 +147,6 @@ public class MainActivity extends Activity {
         int pad = dp(16);
         root.setPadding(pad, dp(28), pad, pad);
 
-        TextView title = tv("软件", Color.WHITE, 30);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(title);
-
-        TextView sub = tv("点软件 → 选通道 → 连接", Color.parseColor("#8A8A93"), 13);
-        sub.setPadding(0, dp(4), 0, dp(12));
-        root.addView(sub);
-
         ListView lv = new ListView(this);
         lv.setDivider(null);
         lv.setDividerHeight(dp(10));
@@ -184,7 +176,7 @@ public class MainActivity extends Activity {
         root.addView(lv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         Button add = new Button(this);
-        add.setText("＋ 添加软件");
+        add.setText("添加");
         add.setOnClickListener(v -> addTargetDialog(refresh));
         root.addView(add);
 
@@ -226,27 +218,89 @@ public class MainActivity extends Activity {
             }).show();
     }
 
-    // ================= 通道列表 =================
+    // ================= 通道列表（iOS 风格卡片页） =================
     private void showChannels(JSONObject target) {
-        JSONObject ch = target.optJSONObject("channels");
-        if (ch == null) ch = new JSONObject();
         final JSONObject t = target;
-        final JSONObject c = ch;
-        String[] labels = new String[3];
-        final String[] vals = new String[3];
-        for (int i = 0; i < 3; i++) {
-            String u = c.optString(CH_KEYS[i], "").trim();
-            vals[i] = u;
-            labels[i] = CH_TITLES[i] + "\n" + (u.isEmpty() ? "未配置（点此填写）" : u);
-        }
-        new AlertDialog.Builder(this).setTitle(t.optString("name", "通道"))
-            .setItems(labels, (d, i) -> {
-                if (vals[i].isEmpty()) editChannels(t);
-                else connect(t, CH_KEYS[i]);
-            })
-            .setNeutralButton("通道设置", (d, w) -> editChannels(t))
-            .setNegativeButton("返回", null)
-            .show();
+        JSONObject ch = t.optJSONObject("channels");
+        if (ch == null) ch = new JSONObject();
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.parseColor("#0E0E12"));
+        int pad = dp(18);
+        root.setPadding(pad, dp(22), pad, pad);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView back = tv("‹ 返回", Color.parseColor("#4C9BFF"), 17);
+        back.setPadding(0, dp(4), 0, dp(4));
+        back.setOnClickListener(v -> showTargets());
+        top.addView(back, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView gear = tv("⚙", Color.WHITE, 22);
+        gear.setPadding(dp(8), 0, dp(8), 0);
+        gear.setOnClickListener(v -> editChannels(t));
+        top.addView(gear);
+        root.addView(top);
+
+        TextView title = tv(t.optString("name", "天機系統"), Color.WHITE, 34);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setPadding(0, dp(6), 0, dp(10));
+        root.addView(title);
+
+        TextView pill = tv("● 未连接", Color.parseColor("#9AA0A6"), 13);
+        pill.setPadding(dp(14), dp(6), dp(14), dp(6));
+        pill.setBackgroundColor(Color.parseColor("#1F1F26"));
+        LinearLayout pillRow = new LinearLayout(this);
+        pillRow.setGravity(Gravity.CENTER_HORIZONTAL);
+        pillRow.addView(pill);
+        root.addView(pillRow);
+
+        View gap = new View(this);
+        gap.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(16)));
+        root.addView(gap);
+
+        String[] emojis = {"📶", "🛰", "🌐"};
+        for (int i = 0; i < 3; i++) root.addView(channelCard(t, CH_KEYS[i], CH_TITLES[i], emojis[i]));
+
+        setContentView(root);
+    }
+
+    private View channelCard(JSONObject target, String key, String label, String emoji) {
+        JSONObject ch = target.optJSONObject("channels");
+        String url = ch == null ? "" : ch.optString(key, "").trim();
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(14), dp(16), dp(14), dp(16));
+        card.setBackgroundColor(Color.parseColor("#1B1B21"));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(10);
+        card.setLayoutParams(lp);
+
+        TextView icon = tv(emoji, Color.WHITE, 20);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackgroundColor(Color.parseColor("#2A2A33"));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        ilp.rightMargin = dp(12);
+        card.addView(icon, ilp);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView nm = tv(label, Color.WHITE, 17); nm.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView sub = tv(url.isEmpty() ? "未配置（点此填写）" : url,
+                url.isEmpty() ? Color.parseColor("#FFB86B") : Color.parseColor("#8A8A93"), 13);
+        sub.setSingleLine(true);
+        sub.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        texts.addView(nm); texts.addView(sub);
+        card.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView arrow = tv("›", Color.parseColor("#6B6B76"), 22);
+        card.addView(arrow);
+
+        card.setOnClickListener(v -> { if (url.isEmpty()) editChannels(target); else connect(target, key); });
+        return card;
     }
 
     private void editChannels(JSONObject t) {

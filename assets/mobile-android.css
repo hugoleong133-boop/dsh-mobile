@@ -1,4 +1,9 @@
-/* DSH Mobile - Android 专用（只做最小干预，不改布局） */
+/* DSH Mobile - Android 适配样式
+ * 只做 Android WebView 上需要的两件事：
+ *  1) 输入区工具条在窄屏换行（iPhone 那套已验证的规则）
+ *  2) Xsdsh-purge 面板在手机上收窄、可滚动
+ * 不写 html[data-dshm-*] 规则（那套由 iPhone 的 mobile.js 设置属性，Android 没有）
+ */
 
 /* 隐藏 DSH 自带的下载按钮（点开是查看器，不是保存到手机） */
 button[aria-label*="下载"],
@@ -6,4 +11,69 @@ button[title*="下载"],
 button[aria-label*="ownload"],
 button[title*="ownload"] {
   display: none !important;
+}
+
+html, body { max-width: 100vw; overflow-x: hidden; }
+
+/* ---------- 输入区工具条换行（同 iPhone 的 mobile.css） ---------- */
+@media (max-width: 560px) {
+  [class*='_trailing'] {
+    flex-wrap: wrap !important;
+    justify-content: flex-end;
+    row-gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  [class*='_trailing'] > * { flex-shrink: 0; }
+  [class*='_standardControls'] {
+    flex-wrap: wrap !important;
+    justify-content: flex-end;
+    row-gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 620px) {
+  [class*='_toolbar'],
+  [class*='_controls'],
+  [class*='_actionBar'],
+  [class*='_composerRow'] {
+    flex-wrap: wrap !important;
+    row-gap: 6px;
+    column-gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  [class*='_toolbar'] > *,
+  [class*='_controls'] > *,
+  [class*='_actionBar'] > * { min-width: 0; }
+  .dshpf-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+
+/* ---------- Xsdsh-purge 面板：手机适配（收窄 + 可滚动） ---------- */
+@media (max-width: 620px) {
+  .xsdsh-dock {
+    top: 2px !important;
+    right: 2px !important;
+    left: 2px !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: calc(100vw - 4px) !important;
+    height: calc(100dvh - 4px) !important;
+    max-height: none !important;
+    border-radius: 10px !important;
+  }
+  .xsdsh-dock * { max-width: 100%; box-sizing: border-box; }
+  .xsdsh-dock-body { overflow: auto !important; -webkit-overflow-scrolling: touch; }
+  .xsdsh-dock-body .xsdsh-root { overflow: auto !important; -webkit-overflow-scrolling: touch; }
+  /* 手机上不要那 4 个拖拽缩放手柄，会挡住内容 */
+  .xsdsh-dock-resize, .xsdsh-dock-resize-l, .xsdsh-dock-resize-r,
+  .xsdsh-dock-resize-b, .xsdsh-dock-resize-t { display: none !important; }
+}
+
+/* 弹窗类（xsdsh-modal 家族）在窄屏也别超出 */
+@media (max-width: 620px) {
+  .xsdsh-modal-bg { padding: 10px !important; }
+  .xsdsh-modal { width: 100% !important; max-height: 88dvh !important; overflow: auto !important; }
 }

@@ -251,3 +251,19 @@ html, body { max-width: 100vw; overflow-x: hidden; }
   .xsdsh-modal { width: 100% !important; max-height: 88dvh !important; overflow: auto !important; }
 }
 
+
+
+/* android-clean-panel-hide 2026-12-16 23:30: 隐藏「清洗面板」按钮（保留 Hook 拦截），
+   并把「回退」「模型列表」移到第一行 Hook 右边 */
+@media (max-width: 560px) {
+  .xsdsh-clean-switch-wrap > .xsdsh-clean-switch:not(.is-item),
+  .xsdsh-clean-switch-wrap > .xsdsh-clean-switch-more { display: none !important; }
+
+  .xsdsh-rewind-wrap { order: 4 !important; }
+  [class*='_9r0rkG_root'] { order: 5 !important; }
+  [data-dshm-qa='1'] { order: 6 !important; }
+  [class*='GRgSLq_modes'] { order: 7 !important; }
+  button[aria-label*='语音输入'] { order: 8 !important; }
+  .dsh-tts-auto-pill { order: 9 !important; }
+  .xsdsh-clean-switch-wrap { order: 12 !important; }
+}

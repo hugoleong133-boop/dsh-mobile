@@ -1297,14 +1297,43 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       // 回退 / 清洗面板 / 46% 上下文表 / 发送键 → 移到 tools 尾（第二行空余）
       var rewind = root.querySelector('.xsdsh-rewind-wrap');
       var clean = root.querySelector('.xsdsh-clean-switch-wrap');
-      var meter = ctxMeter(root);
       var send = root.querySelector('[class*="_primary"]');
-      [rewind, clean, meter, send].forEach(function (el) {
+      [rewind, clean, send].forEach(function (el) {
         if (el && el.parentNode !== tools) { tools.appendChild(el); }
       });
+      // 上下文(46%)按钮：放回原来的 dock（之前误把它挪进编辑框了）
+      var meter = ctxMeter(root) || document.querySelector('[class*="A6Bq1a_root"]');
+      var dockEl = root.parentElement ? root.parentElement.querySelector('[class*="_dock"]') : null;
+      if (meter && dockEl && meter.parentNode !== dockEl) dockEl.appendChild(meter);
     } catch (e) {}
   }
   setInterval(apply, 1200);
   setTimeout(apply, 800);
+})();
+
+// ---------- iOS composer 重排后位置探针 v3 ----------
+(function () {
+  if (sessionStorage.getItem('_iosComposerProbe3')) return;
+  setTimeout(function () {
+    try {
+      var ta = document.querySelector('[contenteditable="true"]');
+      if (!ta) return;
+      var root = ta;
+      for (var i = 0; i < 8 && root; i++) { if (String(root.className || '').indexOf('GRgSLq_root') >= 0) break; root = root.parentElement; }
+      if (!root) return;
+      var tools = root.querySelector('[class*="_tools"]');
+      var out = [];
+      if (tools) {
+        Array.from(tools.children).forEach(function (el) {
+          var r = el.getBoundingClientRect();
+          out.push({ tag: el.tagName, c: String(el.className || '').slice(0, 60), t: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 18), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) });
+        });
+      }
+      fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'iosprobe', v1: 3, vw: innerWidth, vh: innerHeight, toolsChildren: out }),
+        credentials: 'same-origin' }).catch(function () {});
+      sessionStorage.setItem('_iosComposerProbe3', '1');
+    } catch (e) {}
+  }, 4200);
 })();
 

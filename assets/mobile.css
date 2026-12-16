@@ -197,3 +197,10 @@ html[data-dshm-keyboard] #root {
 @media (max-width: 560px) {
   [class*='_tools'] { gap: 4px !important; }
 }
+
+/* dshm-composer-compress 2026-12-16: composer 面板下方空余压缩 */
+@media (max-width: 560px) {
+  [class*='GRgSLq_row'] { padding-bottom: 2px !important; }
+  [class*='GRgSLq_root'] { padding-bottom: 0 !important; }
+  [class*='GRgSLq_dock'] { padding-top: 2px !important; }
+}

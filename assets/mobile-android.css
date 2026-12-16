@@ -77,3 +77,18 @@ html, body { max-width: 100vw; overflow-x: hidden; }
   .xsdsh-modal-bg { padding: 10px !important; }
   .xsdsh-modal { width: 100% !important; max-height: 88dvh !important; overflow: auto !important; }
 }
+
+/* --- 2026-12-16 探针实测的 Android 真实 class --- */
+@media (max-width: 620px) {
+  [class*='_tools'] {
+    flex-wrap: wrap !important;
+    row-gap: 6px;
+    column-gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  [class*='_tools'] > * { flex-shrink: 0; }
+  [class*='_composerStack'], [class*='_composerSeat'] { max-width: 100%; }
+  [class*='_row'] { flex-wrap: wrap !important; }
+  [class*='_card'] { max-width: 100%; }
+}

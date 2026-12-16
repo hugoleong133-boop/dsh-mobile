@@ -286,3 +286,13 @@ html, body { max-width: 100vw; overflow-x: hidden; }
 @media (max-width: 560px) {
   [class*='_primary'] { top: -14px !important; }
 }
+
+
+/* android-send-down-2 2026-12-16 23:50: 发送再下一点 + 编辑框底部留白加大 */
+@media (max-width: 560px) {
+  [class*='_primary'] { top: -4px !important; }          /* 再下 10px（原 -14） */
+  [class*='GRgSLq_row'] { padding-bottom: 14px !important; }
+  [class*='GRgSLq_card'] { padding-bottom: 4px !important; }
+  [class*='GRgSLq_root'] { padding-bottom: 2px !important; }
+  [class*='_trailing'] { margin-bottom: -6px !important; } /* JS 内联 -20 → 留出更多底部空间 */
+}

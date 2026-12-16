@@ -1506,3 +1506,27 @@ window.__DSHM_JS_V = 'rb-20261206-2';
     } catch (err) {}
   }, true);
 })();
+
+// ---------- android menu geometry probe (2026-12-16 23:55) ----------
+(function () {
+  function send(o) {
+    try { fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(o), credentials: 'same-origin' }).catch(function () {}); } catch (e) {}
+  }
+  document.addEventListener('click', function (e) {
+    try {
+      var b = e.target && e.target.closest ? e.target.closest('button') : null;
+      if (!b) return;
+      var al = String(b.getAttribute('aria-label') || '');
+      if (!/访问模式|permission/i.test(al)) return;
+      setTimeout(function () {
+        var ms = document.querySelectorAll('[role="menu"],[role="listbox"],[role="dialog"]');
+        var out = [];
+        for (var i = 0; i < ms.length; i++) {
+          var el = ms[i]; var r = el.getBoundingClientRect(); var cs = getComputedStyle(el);
+          out.push({ tag: el.tagName, cls: String(el.className || '').slice(0, 80), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), disp: cs.display, vis: cs.visibility, op: cs.opacity, pos: cs.position, z: cs.zIndex, top: cs.top, left: cs.left, right: cs.right, bottom: cs.bottom });
+        }
+        send({ type: 'admenu', vw: innerWidth, vh: innerHeight, items: out, html: document.querySelectorAll('[role="menu"]').length });
+      }, 500);
+    } catch (err) {}
+  }, true);
+})();

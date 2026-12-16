@@ -273,70 +273,114 @@
   })();
 
 })();
-  // ---------- composer 重排 (2026-12-16) ----------
-  (function () {
-    function qa(sel, root) { return Array.from((root || document).querySelectorAll(sel)); }
-    function tx(e) { return (e.textContent || '').replace(/\s+/g, ' ').trim(); }
-    function btnByText(label) {
-      var c = qa('button,[role="button"],a');
-      var best = null;
-      for (var i = 0; i < c.length; i++) {
-        var v = tx(c[i]);
-        if (v.indexOf(label) >= 0 && (!best || v.length < tx(best).length)) best = c[i];
+
+// ---------- Android composer 重排 (ported from iOS)（2026-12-16 晚，按用户要求） ----------
+// 需求：隐藏 白刃破甲v2(图一) 和 UNIT-02模型选择(图二)；Hook 拦截 移到 UNIT-02 原位；
+// 回退/清洗面板(图四) + 46%上下文表/发送键(图五) 移到第二行空余处。
+// ported from iOS mobile.js — 仅 Android 生效
+(function () {
+  function tx(e) { return (e.textContent || '').replace(/\s+/g, ' ').trim(); }
+  function rootFromEditable() {
+    var ta = document.querySelector('[contenteditable="true"]');
+    if (!ta) return null;
+    var e = ta;
+    for (var i = 0; i < 8 && e; i++) {
+      var c = String(e.className || '');
+      if (c.indexOf('GRgSLq_root') >= 0) return e;
+      e = e.parentElement;
+    }
+    return null;
+  }
+  function whitePill(root) {
+    var cands = Array.from(root.querySelectorAll('span,div')).filter(function (e) {
+      return tx(e).replace(/\s/g, '') === '白刃破甲v2' && e.getBoundingClientRect().width >= 60;
+    });
+    if (!cands.length) return null;
+    var el = cands[0];
+    while (el.parentElement && tx(el.parentElement).replace(/\s/g, '') === '白刃破甲v2'
+           && el.parentElement.getBoundingClientRect().width <= 140) el = el.parentElement;
+    return el;
+  }
+  function ctxMeter(root) {
+    var dock = root.parentElement ? root.parentElement.querySelector('[class*="_dock"]') : null;
+    if (!dock) return null;
+    var b = Array.from(dock.querySelectorAll('button')).filter(function (x) { return /^\d+%$/.test(tx(x)); })[0];
+    if (!b) return null;
+    return b.closest('[class*="_root"]') || b;
+  }
+  function apply() {
+    try {
+      var root = rootFromEditable();
+      if (!root) return;
+      var tools = root.querySelector('[class*="_tools"]');
+      if (!tools) return;
+      var chip = root.querySelector('.u2-chip');
+      if (chip) chip.style.display = 'none';
+      var wp = whitePill(root);
+      if (wp) wp.style.display = 'none';
+
+      // Hook 拦截 → 原来 UNIT-02 的位置（chip 前）
+      var hook = root.querySelector('.xsdsh-clean-switch-items');
+      if (hook && chip && chip.parentNode) {
+        if (hook.parentNode !== chip.parentNode || hook.nextElementSibling !== chip) {
+          chip.parentNode.insertBefore(hook, chip);
+        }
       }
-      return best;
-    }
-    function apply() {
-      try {
-        var tools = document.querySelector('[class*="_tools"]');
-        if (!tools) return;
 
-        // 1) 隐藏 白刃破甲 / 默认主题
-        ['白刃破甲', '默认主题'].forEach(function (lab) {
-          var b = btnByText(lab);
-          if (b) { b.style.display = 'none'; }
-        });
+      // 回退 / 清洗面板 / 46% 上下文表 / 发送键 → 移到 tools 尾（第二行空余）
+      var rewind = root.querySelector('.xsdsh-rewind-wrap');
+      var clean = root.querySelector('.xsdsh-clean-switch-wrap');
+      [rewind, clean].forEach(function (el) {
+        if (el && el.parentNode !== tools) { tools.appendChild(el); }
+      });
 
-        // 2) 找相机按钮：tools 里除 add 以外、无文字、带 svg 的按钮里第 2 个（剪刀第 1）
-        var icons = Array.from(tools.children).filter(function (k) {
-          var cls = String(k.className || '');
-          return k.querySelector && k.querySelector('svg') && tx(k) === '' && cls.indexOf('add') < 0;
-        });
-        var cam = icons[1] || icons[0] || null;
+      // ---- 最终布局（2026-12-16 22:50 用户指定）----
+      // 行1: + 截图 相册 Hook 提问引导 完全权限
+      // 行2: 回退 清洗面板 模型列表 麦克风 自动朗读
+      // dock: 统计 · 上下文% · 发送
+      var dockEl = root.parentElement ? root.parentElement.querySelector('[class*="_dock"]') : null;
+      var meter = root.querySelector('[class*="A6Bq1a_root"]') || ctxMeter(root);
+      var send = root.querySelector('[class*="_primary"]');
+      var std = root.querySelector('[class*="_standardControls"]');
+      var modes = root.querySelector('[class*="_modes"]');
+      var mic = root.querySelector('button[aria-label*="语音输入"]') || root.querySelector('button[aria-label*="语音"]');
+      var model = root.querySelector('[class*="_9r0rkG_root"]');
+      var tts = root.querySelector('.dsh-tts-auto-pill');
+      var addBtn = root.querySelector('[class*="_add"]');
+      var shot = root.querySelector('.dsh-shot-root');
+      var photo = root.querySelector('.dsh-photo-root');
 
-        if (cam) {
-          var after = cam;
-          ['回退', '清洗面板', 'Hook 拦截'].forEach(function (lab) {
-            var b = btnByText(lab);
-            if (!b) return;
-            if (b.getAttribute('data-dshm-moved') === '1') return;
-            try {
-              after.parentNode.insertBefore(b, after.nextSibling);
-              after = b;
-              b.setAttribute('data-dshm-moved', '1');
-            } catch (e) {}
-          });
-        }
+      // 模型列表 → 麦克风前面
+      if (model && mic && model.parentNode !== mic.parentNode) { try { mic.parentNode.insertBefore(model, mic); } catch (e) {} }
+      // 发送 → 原来模型列表的位置（standardControls）
+      if (std && send && send.parentNode !== std) { try { std.appendChild(send); } catch (e) {} }
+      if (send) { try { send.style.position = 'relative'; send.style.top = '-30px'; } catch (e) {} }
+      var _tr = root.querySelector('[class*="_trailing"]');
+      if (_tr) { try { _tr.style.marginBottom = '-20px'; } catch (e) {} }
+      // 上下文 → 回 dock 原位
+      if (dockEl && meter && meter.parentNode !== dockEl) { try { dockEl.appendChild(meter); } catch (e) {} }
 
-        // 3) 模型选择按钮 (UNIT-02 / u2-chip) -> 放到 提问引导 那个块的后面（第二行空位）
-        var chip = document.querySelector('.u2-chip') || null;
-        if (!chip) {
-          var c2 = qa('button,[role="button"]');
-          for (var i = 0; i < c2.length; i++) {
-            if (/^UNIT-\d+/.test(tx(c2[i]))) { chip = c2[i]; break; }
-          }
-        }
-        var qaBlock = btnByText('提问引导');
-        if (chip && qaBlock && chip.getAttribute('data-dshm-moved') !== '1' && chip.contains(qaBlock) === false) {
-          var blk = qaBlock;
-          while (blk.parentElement && blk.parentElement !== tools && blk.parentElement.tagName !== 'BODY') blk = blk.parentElement;
-          if (blk && blk.parentElement) {
-            blk.parentElement.insertBefore(chip, blk.nextSibling);
-            chip.setAttribute('data-dshm-moved', '1');
-          }
-        }
-      } catch (e) {}
-    }
-    setInterval(apply, 1200);
-    apply();
-  })();
+      if (tools) {
+        try {
+          var items = [];
+          (function rec(el) {
+            for (var i = 0; i < el.children.length; i++) {
+              var c = el.children[i];
+              var cs = getComputedStyle(c);
+              if (cs.display === 'contents') rec(c);
+              else if (c.getBoundingClientRect().width > 0) items.push(c);
+            }
+          })(tools);
+          var qa = Array.from(tools.querySelectorAll('div')).filter(function (e) {
+            return tx(e).indexOf('提问引导') >= 0 && e.getBoundingClientRect().width >= 120 && e.getBoundingClientRect().width <= 200;
+          })[0] || null;
+          var seq = [addBtn, shot, photo, hook, qa, modes, rewind, clean, mic, tts, model];
+          items.forEach(function (it) { it.style.order = '999'; });
+          seq.forEach(function (el, i) { if (el) el.style.order = String(i); });
+        } catch (e) {}
+      }
+    } catch (e) {}
+  }
+  setInterval(apply, 1200);
+  setTimeout(apply, 800);
+})();

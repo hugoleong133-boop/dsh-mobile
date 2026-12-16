@@ -1,21 +1,106 @@
-/* DSH Mobile - Android 适配样式
- * 只做 Android WebView 上需要的两件事：
- *  1) 输入区工具条在窄屏换行（iPhone 那套已验证的规则）
- *  2) Xsdsh-purge 面板在手机上收窄、可滚动
- * 不写 html[data-dshm-*] 规则（那套由 iPhone 的 mobile.js 设置属性，Android 没有）
+/*
+ * dsh-mobile 注入样式。
+ * 只补浏览器环境缺的：安全区、输入框缩放、滚动与点击手感。
+ * 不动 DSH 自己的布局变量——它的 sidebar 在 <1024px 已自动收成 rail。
+ *
+ * 关键点：安全区必须挂在 #root 上，不能挂 body。
+ * DSH 的布局是 #root 内的 grid，给 body 加 padding 会被内部 100% 容器吃掉高度。
  */
 
-/* 隐藏 DSH 自带的下载按钮（点开是查看器，不是保存到手机） */
-button[aria-label*="下载"],
-button[title*="下载"],
-button[aria-label*="ownload"],
-button[title*="ownload"] {
-  display: none !important;
+:root {
+  --dshm-safe-top: env(safe-area-inset-top, 0px);
+  --dshm-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --dshm-safe-left: env(safe-area-inset-left, 0px);
+  --dshm-safe-right: env(safe-area-inset-right, 0px);
 }
 
-html, body { max-width: 100vw; overflow-x: hidden; }
+/* iOS 会在聚焦 <16px 的输入框时强制放大整个页面；把表单控件钉在 16px 以上 */
+input,
+textarea,
+select,
+[contenteditable='true'] {
+  font-size: max(16px, 1em);
+}
 
-/* ---------- 输入区工具条换行（同 iPhone 的 mobile.css） ---------- */
+/* 去掉长按弹菜单与点击高亮，更接近原生手感 */
+body {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+/* 代码块、表格在窄屏可横向滚动，不要撑破布局 */
+pre,
+table {
+  max-width: 100%;
+}
+
+pre {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/*
+ * 独立窗口（主屏幕图标 或 App 内 WKWebView）才需要安全区：
+ * 这两种情况下页面铺满整屏，刘海和底部指示条会压住内容。
+ * 普通 Safari 标签页里 env() 本身是 0，加不加都一样。
+ */
+html[data-dshm-standalone] #root,
+html[data-dshm-webview] #root {
+  box-sizing: border-box;
+  height: 100dvh;
+  max-height: 100dvh;
+  padding-top: var(--dshm-safe-top);
+  padding-bottom: var(--dshm-safe-bottom);
+  padding-left: var(--dshm-safe-left);
+  padding-right: var(--dshm-safe-right);
+}
+
+/*
+ * 窄屏防溢出安全网。
+ * DSH 是桌面优先布局，个别面板（下拉、命令面板、右侧栏）带固定宽度，
+ * 在 393pt 上会横向顶出屏幕。这里只裁掉横向越界，纵向滚动照常。
+ */
+html[data-dshm-standalone],
+html[data-dshm-webview] {
+  overflow-x: hidden;
+}
+
+html[data-dshm-standalone] body,
+html[data-dshm-webview] body {
+  max-width: 100vw;
+  overflow-x: hidden;
+}
+
+html[data-dshm-standalone] #root,
+html[data-dshm-webview] #root {
+  overflow-x: hidden;
+}
+
+/* 键盘弹起时用 visualViewport 的高度，避免底部输入框被顶出屏幕 */
+html[data-dshm-keyboard] #root {
+  height: 100dvh;
+  max-height: 100dvh;
+}
+
+/* 窄屏下把过大的标题回收一点，长会话更好扫 */
+@media (max-width: 480px) {
+  body {
+    font-size: 15px;
+  }
+
+  h1 {
+    font-size: 1.25rem;
+  }
+}
+
+/*
+ * 输入区工具条在竖屏放不下。
+ * 注意类名形态：插件注入的元素是 `GRgSLq_trailing`（hash 在前、结尾无下划线），
+ * 所以必须用 [class*='_trailing']，写成 '_trailing_' 是匹配不到的。
+ *
+ * 之前用过 overflow-x:auto，结果只是把按钮藏进滚动区，用户照样看不见。
+ * 这里改成换行：宁可多占一行，也要全部显示出来。
+ */
 @media (max-width: 560px) {
   [class*='_trailing'] {
     flex-wrap: wrap !important;
@@ -24,7 +109,15 @@ html, body { max-width: 100vw; overflow-x: hidden; }
     min-width: 0;
     max-width: 100%;
   }
-  [class*='_trailing'] > * { flex-shrink: 0; }
+
+  [class*='_trailing'] > * {
+    flex-shrink: 0;
+  }
+
+  /*
+   * standardControls 是一整组（回退/清洗面板/Hook 拦截/数据库 …），实测 307px。
+   * 组本身不换行的话，插件多挂一个按钮就会整组顶出去，所以让它内部也能折。
+   */
   [class*='_standardControls'] {
     flex-wrap: wrap !important;
     justify-content: flex-end;
@@ -34,6 +127,12 @@ html, body { max-width: 100vw; overflow-x: hidden; }
   }
 }
 
+/*
+ * 输入区工具行·通用兜底
+ * 插件（提问引导等）往工具行加控件后，窄屏容易整行顶出卡片。
+ * 这里对常见工具行容器统一允许换行：放得下时外观不变，放不下时才折行。
+ * 类名是哈希的，用 [class*=] 匹配后缀，兼容 _toolbar / _controls 等形态。
+ */
 @media (max-width: 620px) {
   [class*='_toolbar'],
   [class*='_controls'],
@@ -47,11 +146,76 @@ html, body { max-width: 100vw; overflow-x: hidden; }
   }
   [class*='_toolbar'] > *,
   [class*='_controls'] > *,
-  [class*='_actionBar'] > * { min-width: 0; }
-  .dshpf-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  [class*='_actionBar'] > * {
+    min-width: 0;
+  }
+  .dshpf-chip {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
-/* ---------- Xsdsh-purge 面板：手机适配（收窄 + 可滚动） ---------- */
+/*
+ * 隐藏 Xsdsh-purge 的右下角悬浮按钮（.xsdsh-launch）。
+ * 它在手机上固定悬浮在 right:16px / bottom:16px，会挡住输入区和发送键。
+ * 本样式表只由 dsh-mobile 代理注入，且限定小屏，所以电脑端完全不受影响。
+ * 其它入口（工具行「清洗面板」、页签 chip、首页 chip）都保留。
+ */
+@media (max-width: 900px) {
+  .xsdsh-launch,
+  [data-testid="Xsdsh-purge-launch"] {
+    display: none !important;
+  }
+}
+
+
+/* 隐藏旧版查看器下载按钮（id=dshm-viewer-dl），防止旧页面残留 */
+#dshm-viewer-dl {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+
+/*
+ * 隐藏 DSH 移动端布局自带的「下载」按钮（桌面宽屏不渲染它，所以电脑看不到）。
+ * 只匹配 aria-label / title 里含 download / 下载 的元素；
+ * 我们自己的卡片按钮 title 是「保存到手机」，不受影响。
+ */
+[aria-label*="download" i],
+[title*="download" i],
+[aria-label*="下载"],
+[title*="下载"] {
+  display: none !important;
+  visibility: hidden !important;
+}
+
+/* dshm-tools-gap4: iOS composer 第一行要塞 6 个按钮，把 tools 的 gap 从 12 收到 4（2026-12-16） */
+@media (max-width: 560px) {
+  [class*='_tools'] { gap: 4px !important; }
+}
+
+/* dshm-composer-compress 2026-12-16: composer 面板下方空余压缩 */
+@media (max-width: 560px) {
+  [class*='GRgSLq_row'] { padding-bottom: 2px !important; }
+  [class*='GRgSLq_root'] { padding-bottom: 0 !important; }
+  [class*='GRgSLq_dock'] { padding-top: 2px !important; }
+}
+
+/* dshm-composer-down 2026-12-16: 把编辑面板整体再往下挪一点——底部安全区留白 34px 里让出 16px */
+@media (max-width: 560px) {
+  html[data-dshm-webview] #root {
+    padding-bottom: max(0px, calc(var(--dshm-safe-bottom) - 16px)) !important;
+  }
+}
+
+/* ---- Android-only extras (not in iPhone mobile.css) ---- */
+html, body { max-width: 100vw; overflow-x: hidden; }
+
+/* Xsdsh-purge 面板：手机适配（收窄 + 可滚动） */
 @media (max-width: 620px) {
   .xsdsh-dock {
     top: 2px !important;
@@ -67,143 +231,8 @@ html, body { max-width: 100vw; overflow-x: hidden; }
   .xsdsh-dock * { max-width: 100%; box-sizing: border-box; }
   .xsdsh-dock-body { overflow: auto !important; -webkit-overflow-scrolling: touch; }
   .xsdsh-dock-body .xsdsh-root { overflow: auto !important; -webkit-overflow-scrolling: touch; }
-  /* 手机上不要那 4 个拖拽缩放手柄，会挡住内容 */
   .xsdsh-dock-resize, .xsdsh-dock-resize-l, .xsdsh-dock-resize-r,
   .xsdsh-dock-resize-b, .xsdsh-dock-resize-t { display: none !important; }
-}
-
-/* 弹窗类（xsdsh-modal 家族）在窄屏也别超出 */
-@media (max-width: 620px) {
   .xsdsh-modal-bg { padding: 10px !important; }
   .xsdsh-modal { width: 100% !important; max-height: 88dvh !important; overflow: auto !important; }
-}
-
-/* --- 2026-12-16 探针实测的 Android 真实 class --- */
-@media (max-width: 620px) {
-  [class*='_tools'] {
-    flex-wrap: wrap !important;
-    row-gap: 6px;
-    column-gap: 6px;
-    min-width: 0;
-    max-width: 100%;
-  }
-  [class*='_tools'] > * { flex-shrink: 0; }
-  [class*='_composerStack'], [class*='_composerSeat'] { max-width: 100%; }
-  [class*='_row'] { flex-wrap: wrap !important; }
-  [class*='_card'] { max-width: 100%; }
-}
-
-/* 隐藏 Xsdsh-purge 的右下角悬浮胶囊（xsdsh-launch），会挡住输入区和发送键 */
-@media (max-width: 900px) {
-  .xsdsh-launch,
-  [data-testid="Xsdsh-purge-launch"] {
-    display: none !important;
-  }
-}
-
-/* ---------- 2026-12-16: 对话框(输入区)工具条紧凑化 ----------
-   用户反馈：手机上按钮排得松、留白多，浪费空间。
-   这里的最大来源是 flex-wrap 折行后行距 row-gap:6 以及 justify-content:space-between 把同一行两端拉开。
-   全部改成 left 对齐 + 小间距，小按钮统一矮一档。 */
-@media (max-width: 620px) {
-  .GRgSLq_card, [class*='_card'] { gap: 4px !important; padding-top: 3px !important; }
-  .GRgSLq_row, [class*='_row'] {
-    row-gap: 2px !important;
-    column-gap: 4px !important;
-    padding: 0 6px 3px !important;
-    justify-content: flex-start !important;
-  }
-  .GRgSLq_tools, .GRgSLq_modes, .GRgSLq_trailing, .GRgSLq_standardControls,
-  [class*='_tools'], [class*='_modes'], [class*='_trailing'], [class*='_standardControls'] {
-    gap: 4px !important;
-    row-gap: 2px !important;
-    justify-content: flex-start !important;
-  }
-  .GRgSLq_input { min-height: 30px !important; padding-top: 2px !important; }
-  .GRgSLq_add, .dsh-shot-button, .dsh-photo-button { width: 26px !important; height: 26px !important; }
-  .u2-chip { height: 24px !important; padding: 0 6px !important; font-size: 10px !important; }
-  .xsdsh-rewind, .xsdsh-clean-switch, .xsdsh-clean-switch-more, .xsdsh-clean-switch.is-item { height: 24px !important; }
-  .GRgSLq_primary { width: 30px !important; height: 30px !important; transform: none !important; }
-}
-@media (max-width: 620px) {
-  .GRgSLq_row button:not(.GRgSLq_primary) { height: 24px !important; }
-  .GRgSLq_row .u2-chip { margin-right: 0 !important; }
-}
-
-/* compact: 输入区换行后太占空间，收紧间距与按钮尺寸 */
-@media (max-width: 620px) {
-  [class*='_trailing'], [class*='_standardControls'], [class*='_tools'], [class*='_row'] {
-    row-gap: 3px !important;
-    column-gap: 4px !important;
-  }
-  [class*='_trailing'] button,
-  [class*='_standardControls'] button,
-  [class*='_tools'] button,
-  [class*='_trailing'] [role='button'],
-  [class*='_standardControls'] [role='button'],
-  [class*='_tools'] [role='button'] {
-    height: 26px !important;
-    min-height: 26px !important;
-    padding: 0 6px !important;
-    font-size: 12px !important;
-  }
-  [class*='_trailing'] svg,
-  [class*='_standardControls'] svg,
-  [class*='_tools'] svg {
-    width: 15px !important;
-    height: 15px !important;
-  }
-  [class*='_composerStack'] textarea,
-  [class*='_composerStack'] [contenteditable='true'] {
-    font-size: 14px !important;
-    line-height: 1.35 !important;
-  }
-}
-
-/* inline-groups: 各组本来占满整行（width:100%），改回按内容宽度，
-   让 _tools / _standardControls / _trailing 能各自按剩余空位并排，而不是每组霸一行 */
-@media (max-width: 620px) {
-  [class*='_trailing'],
-  [class*='_standardControls'],
-  [class*='_tools'] {
-    width: auto !important;
-    max-width: 100% !important;
-    display: inline-flex !important;
-    flex-wrap: wrap !important;
-    align-items: center;
-  }
-  [class*='_row'],
-  [class*='_trailing'],
-  [class*='_standardControls'],
-  [class*='_tools'] {
-    gap: 2px 4px !important;
-  }
-  [class*='_row'] { display: flex !important; flex-wrap: wrap !important; align-items: center; }
-}
-
-/* zoom-compact: 再缩一档整体尺寸，让每行能多塞几颗按钮、补掉右侧空位 */
-@media (max-width: 620px) {
-  [class*='_row'] { zoom: 0.82; }
-  [class*='_tools'] > *, [class*='_trailing'] > *, [class*='_standardControls'] > * { margin: 0 !important; }
-  [class*='_tools'] button, [class*='_trailing'] button, [class*='_standardControls'] button {
-    padding: 0 5px !important;
-    font-size: 11.5px !important;
-    height: 24px !important;
-    min-height: 24px !important;
-  }
-  [class*='_tools'] svg, [class*='_trailing'] svg, [class*='_standardControls'] svg {
-    width: 14px !important; height: 14px !important;
-  }
-}
-
-
-/* send-bottom-right: 把橙色的发送按钮放回右下角空位 */
-@media (max-width: 620px) {
-  [class*='_primary'] {
-    margin-left: auto !important;
-    justify-self: end !important;
-    order: 99 !important;
-  }
-  [class*='_trailing'] { margin-left: auto !important; }
-  [class*='_activity'] { margin-left: auto !important; }
 }

@@ -210,4 +210,66 @@
   setInterval(function () { if (!document.hidden) { scan(); } }, 4000);
   try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
   scan();
+
+  // ---------- 诊断探针：把输入区/工具条的真实 class 链上报 ----------
+  (function () {
+    function rep(payload) {
+      try {
+        fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload), credentials: 'same-origin' }).catch(function () {});
+      } catch (e) {}
+    }
+    var seen = {};
+    function chainOf(el, n) {
+      var out = [];
+      var p = el;
+      for (var i = 0; i < (n || 8) && p && p !== document.body; i++) {
+        var cs = getComputedStyle(p);
+        out.push(p.tagName + '.' + String(p.className || '').slice(0, 80)
+          + ' (' + Math.round(p.getBoundingClientRect().width) + 'x' + Math.round(p.getBoundingClientRect().height)
+          + ' ' + cs.display + ' ' + cs.flexWrap + ')');
+        p = p.parentElement;
+      }
+      return out.join(' <- ');
+    }
+    function probe() {
+      try {
+        var anchors = ['提问引导', '白刃破甲', 'UNIT-02', '清洗面板', 'Hook 拦截'];
+        for (var k = 0; k < anchors.length; k++) {
+          var all = document.querySelectorAll('div,span,button,label');
+          for (var i = 0; i < all.length; i++) {
+            var el = all[i];
+            if (el.children.length > 3) continue;
+            if ((el.textContent || '').indexOf(anchors[k]) < 0) continue;
+            if ((el.textContent || '').length > 60) continue;
+            var ch = chainOf(el, 10);
+            if (seen[ch]) continue;
+            seen[ch] = 1;
+            rep({ type: 'adprobe', anchor: anchors[k], chain: ch, ts: Date.now() });
+            break;
+          }
+        }
+        var ta = document.querySelector('textarea, div[contenteditable="true"]');
+        if (ta) {
+          var ch2 = chainOf(ta, 10);
+          if (!seen['TA' + ch2]) { seen['TA' + ch2] = 1; rep({ type: 'adprobe', anchor: 'textarea', chain: ch2, ts: Date.now() }); }
+        }
+        // 所有含 toolbar/control/trailing 字样的 class
+        var names = {};
+        var es = document.querySelectorAll('*');
+        for (var j = 0; j < es.length; j++) {
+          var cn = String(es[j].className || '');
+          if (/toolbar|control|trailing|composer|inputbar/i.test(cn)) {
+            if (!names[cn.slice(0, 80)]) {
+              names[cn.slice(0, 80)] = 1;
+              rep({ type: 'adprobe', anchor: 'classname', chain: es[j].tagName + '.' + cn.slice(0, 120), ts: Date.now() });
+            }
+          }
+        }
+      } catch (e) {}
+    }
+    setInterval(probe, 3000);
+    probe();
+  })();
+
 })();

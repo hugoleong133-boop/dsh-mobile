@@ -1341,6 +1341,7 @@ window.__DSHM_JS_V = 'rb-20261206-2';
           var qa = Array.from(tools.querySelectorAll('div')).filter(function (e) {
             return tx(e).indexOf('提问引导') >= 0 && e.getBoundingClientRect().width >= 120 && e.getBoundingClientRect().width <= 200;
           })[0] || null;
+          if (qa) qa.setAttribute('data-dshm-qa', '1');
           var seq = [addBtn, shot, photo, hook, qa, modes, rewind, clean, mic, tts, model];
           items.forEach(function (it) { it.style.order = '999'; });
           seq.forEach(function (el, i) { if (el) el.style.order = String(i); });

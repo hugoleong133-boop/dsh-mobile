@@ -1297,14 +1297,28 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       // 回退 / 清洗面板 / 46% 上下文表 / 发送键 → 移到 tools 尾（第二行空余）
       var rewind = root.querySelector('.xsdsh-rewind-wrap');
       var clean = root.querySelector('.xsdsh-clean-switch-wrap');
-      var send = root.querySelector('[class*="_primary"]');
-      [rewind, clean, send].forEach(function (el) {
+      [rewind, clean].forEach(function (el) {
         if (el && el.parentNode !== tools) { tools.appendChild(el); }
       });
-      // 上下文(46%)按钮：放回原来的 dock（之前误把它挪进编辑框了）
-      var meter = ctxMeter(root) || document.querySelector('[class*="A6Bq1a_root"]');
+
+      // 图三 发送键 ↔ 图四 上下文%：对调（meter → tools 第二行，send → dock 原位）
       var dockEl = root.parentElement ? root.parentElement.querySelector('[class*="_dock"]') : null;
-      if (meter && dockEl && meter.parentNode !== dockEl) dockEl.appendChild(meter);
+      var meter = ctxMeter(root) || document.querySelector('[class*="A6Bq1a_root"]');
+      var send = root.querySelector('[class*="_primary"]');
+      if (meter && send && dockEl && meter.parentNode !== tools) {
+        tools.appendChild(meter);
+        dockEl.appendChild(send);
+      }
+
+      // 图一 麦克风 ↔ 图二 完全权限：对调
+      var modes = root.querySelector('[class*="_modes"]');
+      var mic = root.querySelector('button[aria-label*="语音输入"]') || root.querySelector('button[aria-label*="语音"]');
+      if (modes && mic && modes.parentNode === tools) {
+        var ph = document.createComment('dshm-swap');
+        modes.parentNode.insertBefore(ph, modes);
+        mic.parentNode.insertBefore(modes, mic);
+        ph.parentNode.replaceChild(mic, ph);
+      }
     } catch (e) {}
   }
   setInterval(apply, 1200);

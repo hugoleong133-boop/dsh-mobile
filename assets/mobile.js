@@ -1240,3 +1240,34 @@ window.__DSHM_JS_V = 'rb-20261206-2';
     else window.addEventListener('load', schedule, { once: true });
   }
 })();
+
+// ---------- iOS composer 结构探针（一次，2026-12-16 晚） ----------
+(function () {
+  if (sessionStorage.getItem('_iosComposerProbe')) return;
+  function clsOf(e) { try { return String(e.className || '').slice(0, 90); } catch (x) { return ''; } }
+  function run() {
+    try {
+      var tas = Array.from(document.querySelectorAll('textarea'));
+      if (!tas.length) return;
+      var ta = tas[0];
+      var bar = ta.closest('[class*="_row"]');
+      var out = [];
+      var seen = 0;
+      function walk(e, depth) {
+        if (seen > 90 || depth > 6) return;
+        seen++;
+        var r = e.getBoundingClientRect();
+        var tx = (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+        out.push({ d: depth, tag: e.tagName, c: clsOf(e), t: tx, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) });
+        for (var i = 0; i < e.children.length; i++) walk(e.children[i], depth + 1);
+      }
+      if (bar) walk(bar, 0);
+      fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'iosprobe', v1: 1, vw: window.innerWidth, vh: window.innerHeight,
+          barClass: bar ? clsOf(bar) : null, items: out }), credentials: 'same-origin' }).catch(function () {});
+      sessionStorage.setItem('_iosComposerProbe', '1');
+    } catch (e) {}
+  }
+  setTimeout(run, 2600);
+})();
+

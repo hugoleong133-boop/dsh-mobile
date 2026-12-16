@@ -100,3 +100,62 @@ html, body { max-width: 100vw; overflow-x: hidden; }
     display: none !important;
   }
 }
+
+/* ---------- 2026-12-16: 对话框(输入区)工具条紧凑化 ----------
+   用户反馈：手机上按钮排得松、留白多，浪费空间。
+   这里的最大来源是 flex-wrap 折行后行距 row-gap:6 以及 justify-content:space-between 把同一行两端拉开。
+   全部改成 left 对齐 + 小间距，小按钮统一矮一档。 */
+@media (max-width: 620px) {
+  .GRgSLq_card, [class*='_card'] { gap: 4px !important; padding-top: 3px !important; }
+  .GRgSLq_row, [class*='_row'] {
+    row-gap: 2px !important;
+    column-gap: 4px !important;
+    padding: 0 6px 3px !important;
+    justify-content: flex-start !important;
+  }
+  .GRgSLq_tools, .GRgSLq_modes, .GRgSLq_trailing, .GRgSLq_standardControls,
+  [class*='_tools'], [class*='_modes'], [class*='_trailing'], [class*='_standardControls'] {
+    gap: 4px !important;
+    row-gap: 2px !important;
+    justify-content: flex-start !important;
+  }
+  .GRgSLq_input { min-height: 30px !important; padding-top: 2px !important; }
+  .GRgSLq_add, .dsh-shot-button, .dsh-photo-button { width: 26px !important; height: 26px !important; }
+  .u2-chip { height: 24px !important; padding: 0 6px !important; font-size: 10px !important; }
+  .xsdsh-rewind, .xsdsh-clean-switch, .xsdsh-clean-switch-more, .xsdsh-clean-switch.is-item { height: 24px !important; }
+  .GRgSLq_primary { width: 30px !important; height: 30px !important; transform: none !important; }
+}
+@media (max-width: 620px) {
+  .GRgSLq_row button:not(.GRgSLq_primary) { height: 24px !important; }
+  .GRgSLq_row .u2-chip { margin-right: 0 !important; }
+}
+
+/* compact: 输入区换行后太占空间，收紧间距与按钮尺寸 */
+@media (max-width: 620px) {
+  [class*='_trailing'], [class*='_standardControls'], [class*='_tools'], [class*='_row'] {
+    row-gap: 3px !important;
+    column-gap: 4px !important;
+  }
+  [class*='_trailing'] button,
+  [class*='_standardControls'] button,
+  [class*='_tools'] button,
+  [class*='_trailing'] [role='button'],
+  [class*='_standardControls'] [role='button'],
+  [class*='_tools'] [role='button'] {
+    height: 26px !important;
+    min-height: 26px !important;
+    padding: 0 6px !important;
+    font-size: 12px !important;
+  }
+  [class*='_trailing'] svg,
+  [class*='_standardControls'] svg,
+  [class*='_tools'] svg {
+    width: 15px !important;
+    height: 15px !important;
+  }
+  [class*='_composerStack'] textarea,
+  [class*='_composerStack'] [contenteditable='true'] {
+    font-size: 14px !important;
+    line-height: 1.35 !important;
+  }
+}

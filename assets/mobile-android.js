@@ -1,283 +1,1250 @@
+window.__DSHM_JS_V = 'rb-20261206-2';
 /*
- * DSH Mobile - Android 轻量脚本
- * 只做一件事：在文件卡片最左侧加一个 ⤓，点击走原生下载。
- * 不改任何布局（iPhone 那套 composer/toolbar 补丁在 Android 上会挤坏界面，这里不加载）。
+ * dsh-mobile 注入脚本。
+ * 不 hook DSH 的 store，不拦截 fetch——只补浏览器环境缺的那几块：
+ *   1. 标记"独立窗口"，让 CSS 挂安全区（Safari 主屏幕 与 App 内 WKWebView 都要判）
+ *   2. visualViewport 高度同步，键盘弹起时输入框不被遮
+ *   3. 从后台恢复时触发一次 DSH 自己的重连（它监听 online 事件）
+ *   4. 布局探针：找出横向越界的元素并回报给电脑，用于定位窄屏适配问题
  */
-(function () {
-  if (window.__DSHM_ANDROID_DL__) return;
-  window.__DSHM_ANDROID_DL__ = true;
+(() => {
+  const root = document.documentElement;
 
-  var FILE_RE = /^[^\n\r\/:*?"<>|]{1,120}\.[A-Za-z0-9]{1,12}$/;
-  var BTN = 'button[data-dshm-dl]';
-
-  function post(payload) {
-    try { DSHAndroid.post('dshmDownload', JSON.stringify(payload)); } catch (e) {}
-  }
-
-  function pathOf(name) {
-    try {
-      var text = document.body ? (document.body.innerText || '') : '';
-      var esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      var re = new RegExp('([A-Za-z]:\\\\[^\\n\\r]*?' + esc + ')', 'i');
-      var m = re.exec(text);
-      return m ? m[1].trim() : '';
-    } catch (e) { return ''; }
-  }
-
-  function apiUrlOf(name) {
-    try {
-      var want = name.toLowerCase();
-      var els = document.querySelectorAll('a[href],iframe[src],img[src],[data-href],[data-url],[data-path]');
-      for (var i = 0; i < els.length; i++) {
-        var el = els[i];
-        var cands = [el.getAttribute('href'), el.getAttribute('src'), el.getAttribute('data-href'), el.getAttribute('data-url'), el.getAttribute('data-path')];
-        for (var j = 0; j < cands.length; j++) {
-          var c = cands[j];
-          if (!c) continue;
-          try {
-            var u = new URL(c, location.href);
-            if (u.pathname.indexOf('/api/file') < 0) continue;
-            var p = u.searchParams.get('path') || '';
-            if (p && p.toLowerCase().slice(-want.length) === want) return u.href;
-          } catch (e2) {}
-        }
-      }
-    } catch (e) {}
-    return '';
-  }
-
-  function composerTop() {
-    try {
-      var inputs = document.querySelectorAll('textarea, div[contenteditable="true"]');
-      var top = window.innerHeight;
-      for (var i = 0; i < inputs.length; i++) {
-        var r = inputs[i].getBoundingClientRect();
-        var cs = getComputedStyle(inputs[i]);
-        if (cs.display === 'none' || cs.visibility === 'hidden' || r.width < 40 || r.height < 10) continue;
-        top = Math.min(top, r.top - 48);
-      }
-      return top;
-    } catch (e) { return window.innerHeight; }
-  }
-
-  function previewOpen() {
-    try {
-      var sel = '[class*="documentPreview"],[class*="document-preview"],[class*="previewPanel"],[class*="preview-panel"]';
-      var list = document.querySelectorAll(sel);
-      for (var i = 0; i < list.length; i++) {
-        var r = list[i].getBoundingClientRect();
-        var cs = getComputedStyle(list[i]);
-        if (r.width > innerWidth * 0.5 && r.height > innerHeight * 0.5 && cs.display !== 'none' && cs.visibility !== 'hidden') return true;
-      }
-    } catch (e) {}
-    return false;
-  }
-
-  function tabIsFile() {
-    try {
-      var tabs = document.querySelectorAll('[role="tab"][aria-selected="true"],[role="tab"][data-state="active"]');
-      for (var i = 0; i < tabs.length; i++) {
-        var t = (tabs[i].textContent || '').trim();
-        if (/\.(pdf|docx?|xlsx?|pptx?|txt|md|csv|zip|png|jpe?g|gif|webp|mp4|mov|mp3|wav|apk|ipa|exe|bat|html)$/i.test(t)) return true;
-      }
-    } catch (e) {}
-    return false;
-  }
-
-  function hideEnv() {
-    return previewOpen() || tabIsFile();
-  }
-
-  function startDownload(btn, name) {
-    var url = apiUrlOf(name);
-    if (!url) {
-      var p = btn.getAttribute('data-path') || pathOf(name);
-      if (!p) {
-        try {
-          var x = new XMLHttpRequest();
-          x.open('GET', '/__m/find?name=' + encodeURIComponent(name), false);
-          x.send(null);
-          var j = JSON.parse(x.responseText || '{}');
-          if (j && j.results && j.results[0] && j.results[0].path) {
-            p = j.results[0].path;
-          }
-        } catch (e) {}
-      }
-      if (p) url = new URL('/api/file?path=' + encodeURIComponent(p), location.href).href;
-    }
-    if (!url) { alert('没找到「' + name + '」的文件地址'); return; }
-    btn.textContent = '…';
-    post({ url: url, name: name });
-    setTimeout(function () { try { btn.textContent = '⤓'; } catch (e) {} }, 1200);
-  }
-
-  function addBtn(card, name) {
-    if (card.querySelector(BTN)) return;
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.setAttribute('data-dshm-dl', '1');
-    btn.textContent = '⤓';
-    btn.title = '保存到手机';
-    btn.style.cssText = 'position:absolute;left:12px;right:auto;top:50%;transform:translateY(-50%);'
-      + 'width:36px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,.25);'
-      + 'background:rgba(255,255,255,.10);color:#e8ece8;font-size:18px;line-height:34px;'
-      + 'text-align:center;padding:0;z-index:1';
-    try { if (getComputedStyle(card).position === 'static') card.style.position = 'relative'; } catch (e) {}
-    card.appendChild(btn);
-    btn.__card = card;
-  }
-
-  function placeAll() {
-    var hide = hideEnv();
-    var list = document.querySelectorAll(BTN);
-    for (var i = 0; i < list.length; i++) {
-      var b = list[i];
-      var card = b.__card;
-      if (!card || !document.body.contains(card)) { b.parentNode && b.parentNode.removeChild(b); continue; }
-      var r = card.getBoundingClientRect();
-      var bad = hide || r.width < innerWidth * 0.5 || r.height < 40 || r.bottom <= 0 || r.top >= innerHeight || r.bottom > composerTop() - 8;
-      b.style.display = bad ? 'none' : '';
+  // 诊断：页面里每次调用 confirm/alert/prompt 都回报电脑（只记录，不改变行为）。
+  // 用来判断「删除会话没反应」到底是 confirm 没被调，还是弹窗没显示。
+  if (!window.__dshmDialogHooked) {
+    window.__dshmDialogHooked = true;
+    const report = (kind, text) => {
+      try {
+        fetch('/__m/diag', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            type: 'dialog',
+            kind,
+            text: String(text).slice(0, 300),
+            href: location.href,
+            ts: Date.now(),
+          }),
+          credentials: 'same-origin',
+        }).catch(() => {});
+      } catch { /* 上报失败不影响页面 */ }
+    };
+    const origConfirm = window.confirm;
+    window.confirm = function (msg) {
+      report('confirm', msg);
+      return origConfirm.apply(this, arguments);
+    };
+    const origAlert = window.alert;
+    window.alert = function (msg) {
+      report('alert', msg);
+      return origAlert.apply(this, arguments);
+    };
+    const origPrompt = window.prompt;
+    if (origPrompt) {
+      window.prompt = function (msg, def) {
+        report('prompt', msg);
+        return origPrompt.apply(this, arguments);
+      };
     }
   }
 
-  function scan() {
-    if (hideEnv()) { placeAll(); return; }
-    var els = document.querySelectorAll('div,span,p,a,strong,b');
-    for (var i = 0; i < els.length; i++) {
-      var el = els[i];
-      if (el.children.length !== 0) continue;
-      var name = (el.textContent || '').trim();
-      if (!FILE_RE.test(name)) continue;
-      var r = el.getBoundingClientRect();
-      if (r.width < 40 || r.height < 10) continue;
-      var card = el.parentElement;
-      for (var d = 0; d < 6 && card && card !== document.body; d++) {
-        var cr = card.getBoundingClientRect();
-        if (cr.width > innerWidth * 0.6 && cr.height >= 56 && cr.height <= 190) {
-          var ct = card.textContent || '';
-          if (/[A-Za-z]:[\\/]/.test(ct)) break;          // 查看器标题栏
-          if (card.querySelector(BTN)) break;            // 已有
-          if (!card.querySelector('svg,img')) break;     // 必须有图标
-          addBtn(card, name);
-          break;
-        }
-        card = card.parentElement;
-      }
-    }
-    placeAll();
+  // Safari「添加到主屏幕」时 navigator.standalone === true；
+  // App 里的 WKWebView 里它是 undefined，只能靠 window.webkit 区分——
+  // 之前漏了这条判断，导致 App 内安全区 CSS 一直没生效。
+  const inWebView = !!(window.webkit && window.webkit.messageHandlers);
+  const standalone = window.navigator.standalone === true
+    || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+
+  if (inWebView) root.dataset.dshmWebview = '1';
+  if (standalone || inWebView) root.dataset.dshmStandalone = '1';
+
+  // 只标记「键盘是否弹起」，不再用 visualViewport 高度去控制布局。
+  // 之前用 --dshm-viewport-height 驱动容器高度：键盘弹出 / 从后台恢复时
+  // vv.height 会先给一个过时的小值，导致输入框被顶到屏幕上方、下方留大片空白。
+  // 高度统一交给 CSS 的 100dvh（系统会正确跟随键盘），这里只维护一个状态属性。
+  const vv = window.visualViewport;
+  if (vv) {
+    let suppressUntil = 0;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') suppressUntil = Date.now() + 500;
+    }, { passive: true });
+
+    const sync = () => {
+      if (Date.now() < suppressUntil) return;
+      const shrunk = vv.height + 80 < window.innerHeight;
+      if (shrunk) root.dataset.dshmKeyboard = '1';
+      else delete root.dataset.dshmKeyboard;
+    };
+    vv.addEventListener('resize', sync, { passive: true });
+    sync();
   }
 
-  // 点击拦截：按下就下载，preventDefault 阻断卡片打开查看器
-  function hit(e) {
-    var path = e.composedPath ? e.composedPath() : [];
-    for (var i = 0; i < path.length; i++) {
-      if (path[i] && path[i].getAttribute && path[i].getAttribute('data-dshm-dl')) return path[i];
-    }
-    var t = e.target;
-    if (t && t.nodeType === 3) t = t.parentElement;
-    return t && t.closest ? t.closest(BTN) : null;
-  }
-
-  function onDown(e) {
-    var b = hit(e);
-    if (!b) return;
-    e.preventDefault();
-    e.stopPropagation();
-    if (e.stopImmediatePropagation) e.stopImmediatePropagation();
-    var name = '';
-    try { name = (b.parentElement && b.parentElement.textContent || '').trim(); } catch (x) {}
-    // 用卡片里的文件名：从卡片文本中提取 name
-    var card = b.__card;
-    var fname = '';
-    if (card) {
-      var m = (card.textContent || '').match(/[^\s\/\\:*?"<>|]{1,120}\.[A-Za-z0-9]{1,12}/);
-      if (m) fname = m[0];
-    }
-    if (!fname) fname = name;
-    startDownload(b, fname);
-  }
-
-  window.addEventListener('pointerdown', onDown, true);
-  window.addEventListener('touchstart', onDown, { capture: true, passive: false });
-  ['pointerup', 'touchend', 'click'].forEach(function (t) {
-    window.addEventListener(t, function (e) { if (hit(e)) { e.preventDefault(); e.stopPropagation(); } }, true);
+  // 手机切回前台时套接字多半已断，DSH 的 ConnectionController 听 online 才立刻重试，
+  // 但 iOS 从后台恢复不一定派发 online，这里补一次。
+  const wake = () => {
+    if (document.visibilityState !== 'visible') return;
+    if (window.navigator.onLine === false) return;
+    window.dispatchEvent(new Event('online'));
+    window.dispatchEvent(new Event('focus'));
+  };
+  document.addEventListener('visibilitychange', wake, { passive: true });
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) wake();
   });
 
-  var timer = null;
-  function schedule() { if (timer) return; timer = setTimeout(function () { timer = null; try { scan(); } catch (e) {} }, 300); }
-  window.addEventListener('resize', schedule, { passive: true });
-  window.addEventListener('scroll', function () { placeAll(); }, { capture: true, passive: true });
-  setInterval(function () { if (!document.hidden) { scan(); } }, 4000);
-  try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
-  scan();
+  // 双击缩放会让长会话页抖，禁掉 dblclick 缩放但保留双指缩放
+  let lastTouch = 0;
+  document.addEventListener('touchend', (event) => {
+    const now = Date.now();
+    if (now - lastTouch <= 300 && event.touches.length === 0) event.preventDefault();
+    lastTouch = now;
+  }, { passive: false });
 
-  // ---------- 诊断探针：把输入区/工具条的真实 class 链上报 ----------
-  (function () {
-    function rep(payload) {
-      try {
-        fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(payload), credentials: 'same-origin' }).catch(function () {});
-      } catch (e) {}
+  // ---------------------------------------------------------------- 会话删除兜底
+  //
+  // dsh-session-delete-cascade 的流程是：
+  //   POST /session-delete-cascade/plan  →  window.confirm(...)  →  POST /delete
+  // WKWebView 里原生 confirm 若不可用会同步返回 false，插件立刻 return，
+  // 表现就是「点了没反应」。这里在页面层直接接管这个按钮：
+  // 自己弹确认框、自己调 plan/delete，完全不依赖 App 的原生弹窗能力。
+  //
+  // mobile.js 由代理注入，改完刷新页面即可生效，不需要重装 App。
+
+  const CASCADE_ATTR = 'data-dsh-cascade-delete';
+  const CASCADE_BASE = '/session-delete-cascade';
+
+  async function cascadePost(path, body) {
+    const response = await fetch(new URL(CASCADE_BASE + path, window.location.origin).toString(), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body || {}),
+      credentials: 'same-origin',
+    });
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
     }
-    var seen = {};
-    function chainOf(el, n) {
-      var out = [];
-      var p = el;
-      for (var i = 0; i < (n || 8) && p && p !== document.body; i++) {
-        var cs = getComputedStyle(p);
-        out.push(p.tagName + '.' + String(p.className || '').slice(0, 80)
-          + ' (' + Math.round(p.getBoundingClientRect().width) + 'x' + Math.round(p.getBoundingClientRect().height)
-          + ' ' + cs.display + ' ' + cs.flexWrap + ')');
-        p = p.parentElement;
+    if (!response.ok) {
+      throw new Error((payload && payload.message) || ('HTTP ' + response.status));
+    }
+    return payload;
+  }
+
+  /** 页面内自绘确认框。返回 Promise<boolean>，不依赖 window.confirm。 */
+  function dshmAsk(title, message, okLabel) {
+    return new Promise((resolve) => {
+      const overlay = document.createElement('div');
+      overlay.setAttribute('data-dshm-modal', '1');
+      overlay.style.cssText = [
+        'position:fixed', 'inset:0', 'z-index:2147483000',
+        'background:rgba(0,0,0,.55)', 'display:flex',
+        'align-items:center', 'justify-content:center',
+        'padding:24px', '-webkit-backdrop-filter:blur(2px)', 'backdrop-filter:blur(2px)',
+      ].join(';');
+
+      const card = document.createElement('div');
+      card.style.cssText = [
+        'max-width:360px', 'width:100%', 'border-radius:16px',
+        'background:#1d1d21', 'color:#e8e8ea', 'padding:20px',
+        'box-shadow:0 12px 40px rgba(0,0,0,.5)',
+        'font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif',
+      ].join(';');
+
+      const heading = document.createElement('div');
+      heading.textContent = title;
+      heading.style.cssText = 'font-size:17px;font-weight:600;margin-bottom:10px';
+
+      const body = document.createElement('div');
+      body.textContent = message;
+      body.style.cssText = 'white-space:pre-wrap;color:#a8a8b0;font-size:14px;max-height:45vh;overflow:auto';
+
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;gap:10px;justify-content:flex-end;margin-top:18px';
+
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.textContent = '取消';
+      cancel.style.cssText = 'padding:10px 18px;border-radius:10px;border:1px solid #3a3a42;background:transparent;color:#c8c8d0;font-size:15px';
+
+      const ok = document.createElement('button');
+      ok.type = 'button';
+      ok.textContent = okLabel || '确定';
+      ok.style.cssText = 'padding:10px 18px;border-radius:10px;border:none;background:#d94a4a;color:#fff;font-size:15px;font-weight:600';
+
+      const done = (value) => {
+        overlay.remove();
+        resolve(value);
+      };
+      cancel.addEventListener('click', (e) => { e.stopPropagation(); done(false); });
+      ok.addEventListener('click', (e) => { e.stopPropagation(); done(true); });
+      overlay.addEventListener('click', (e) => { if (e.target === overlay) done(false); });
+
+      row.appendChild(cancel);
+      row.appendChild(ok);
+      card.appendChild(heading);
+      card.appendChild(body);
+      card.appendChild(row);
+      overlay.appendChild(card);
+      document.body.appendChild(overlay);
+    });
+  }
+
+  function dshmToast(text) {
+    const el = document.createElement('div');
+    el.setAttribute('data-dshm-toast', '1');
+    el.textContent = text;
+    el.style.cssText = [
+      'position:fixed', 'left:50%', 'bottom:calc(24px + env(safe-area-inset-bottom,0px))',
+      'transform:translateX(-50%)', 'z-index:2147483001',
+      'max-width:86vw', 'padding:12px 18px', 'border-radius:12px',
+      'background:rgba(30,30,34,.96)', 'color:#e8e8ea',
+      'font:14px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif',
+      'white-space:pre-wrap', 'box-shadow:0 8px 30px rgba(0,0,0,.45)',
+    ].join(';');
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 5200);
+  }
+
+  let cascadeBusy = false;
+
+  async function handleCascadeClick(button) {
+    if (cascadeBusy) return;
+    cascadeBusy = true;
+    const sessionId = button.getAttribute(CASCADE_ATTR);
+    try {
+      const plan = await cascadePost('/plan', { sessionId });
+      const nodes = (plan && plan.nodes) || [];
+      const children = Math.max(0, nodes.length - 1);
+      const live = nodes.filter((node) => node.live === true).length;
+      const label = (plan && plan.root && plan.root.title) || sessionId;
+
+      const scope = children > 0
+        ? '这会一并删除它的 ' + children + ' 个子会话（共 ' + nodes.length + ' 个），并清除磁盘日志、投影缓存与工作区记录，不可恢复。'
+        : '这会清除该会话的磁盘日志、投影缓存与工作区记录，不可恢复。';
+      const liveNote = live > 0
+        ? '\n\n其中 ' + live + ' 个正在运行：确认后会先停止它们的回合，再执行删除。'
+        : '';
+
+      const ok = await dshmAsk(
+        '删除会话「' + label + '」？',
+        scope + liveNote + '\n\n继续？',
+        '删除',
+      );
+      if (!ok) return;
+
+      const report = await cascadePost('/delete', {
+        sessionId,
+        dryRun: false,
+        includeLive: true,
+        allowSelf: true,
+        protectSessionId: null,
+      });
+
+      const removed = (report && report.removed) || [];
+      const skipped = (report && report.skipped) || [];
+      const failed = ((report && report.nodes) || []).filter((node) => (node.errors || []).length > 0);
+
+      if (removed.length > 0) {
+        const nested = Math.max(0, removed.length - 1);
+        const tail = nested > 0 ? '，连同 ' + nested + ' 个子会话' : '';
+        const warn = failed.length > 0
+          ? '\n' + failed.length + ' 个未能完全清理：' + failed.map((node) => node.id).join(', ')
+          : '';
+        dshmToast('已删除「' + label + '」' + tail + warn + '\n若它是当前会话，刷新页面后消失');
+        return;
       }
-      return out.join(' <- ');
+
+      const reasons = skipped.length > 0
+        ? skipped.map((item) => item.id + ' — ' + item.reason).join('\n')
+        : failed.length > 0
+          ? failed.map((node) => node.id + ' — ' + (node.errors || []).join('; ')).join('\n')
+          : 'host 未报告任何可删除的产物';
+      dshmToast('没有删除任何会话：\n' + reasons);
+    } catch (error) {
+      dshmToast('删除失败：' + ((error && error.message) || String(error)));
+    } finally {
+      cascadeBusy = false;
     }
-    function probe() {
-      try {
-        var anchors = ['提问引导', '白刃破甲', 'UNIT-02', '清洗面板', 'Hook 拦截'];
-        for (var k = 0; k < anchors.length; k++) {
-          var all = document.querySelectorAll('div,span,button,label');
-          for (var i = 0; i < all.length; i++) {
-            var el = all[i];
-            if (el.children.length > 3) continue;
-            if ((el.textContent || '').indexOf(anchors[k]) < 0) continue;
-            if ((el.textContent || '').length > 60) continue;
-            var ch = chainOf(el, 10);
-            if (seen[ch]) continue;
-            seen[ch] = 1;
-            rep({ type: 'adprobe', anchor: anchors[k], chain: ch, ts: Date.now() });
-            break;
-          }
-        }
-        var ta = document.querySelector('textarea, div[contenteditable="true"]');
-        if (ta) {
-          var ch2 = chainOf(ta, 10);
-          if (!seen['TA' + ch2]) { seen['TA' + ch2] = 1; rep({ type: 'adprobe', anchor: 'textarea', chain: ch2, ts: Date.now() }); }
-        }
-        // 所有含 toolbar/control/trailing 字样的 class
-        var names = {};
-        var es = document.querySelectorAll('*');
-        for (var j = 0; j < es.length; j++) {
-          var cn = String(es[j].className || '');
-          if (/toolbar|control|trailing|composer|inputbar/i.test(cn)) {
-            if (!names[cn.slice(0, 80)]) {
-              names[cn.slice(0, 80)] = 1;
-              rep({ type: 'adprobe', anchor: 'classname', chain: es[j].tagName + '.' + cn.slice(0, 120), ts: Date.now() });
-            }
-          }
-        }
-      } catch (e) {}
+  }
+
+  // 捕获阶段先于 React 的委托处理，拦下插件的 confirm 路径
+  document.addEventListener('click', (event) => {
+    const node = event.target;
+    if (!node || !node.closest) return;
+    const button = node.closest('[' + CASCADE_ATTR + ']');
+    if (!button) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    void handleCascadeClick(button);
+  }, true);
+
+  // ---------------------------------------------------------------- 音频解锁
+  //
+  // iOS 上 AudioContext 初始是 suspended，必须有用户手势才能跑起来。
+  // TTS 插件在「回复结束」时自动播放，那一刻没有手势 → 声音被丢弃。
+  // 这里 hook 构造函数，把所有实例记下来，在任何触摸/点击时统一 resume。
+
+  (() => {
+    const Native = window.AudioContext || window.webkitAudioContext;
+    if (!Native) return;
+
+    const live = [];
+    const wrap = function (...args) {
+      const ctx = new Native(...args);
+      live.push(ctx);
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      return ctx;
+    };
+    wrap.prototype = Native.prototype;
+    try {
+      window.AudioContext = wrap;
+      window.webkitAudioContext = wrap;
+    } catch { /* 只读就保持原样 */ }
+
+    const unlock = () => {
+      for (const ctx of live) {
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      }
+    };
+    for (const ev of ['touchstart', 'touchend', 'pointerdown', 'click', 'keydown']) {
+      document.addEventListener(ev, unlock, { passive: true, capture: true });
     }
-    setInterval(probe, 3000);
-    probe();
+    // 长时间停在前台时也补一次，防止被后台打断后不再恢复
+    setInterval(unlock, 2500);
   })();
 
+
+
+  // ---------------------------------------------------------------- 输入区溢出自动修复
+  //
+  // 插件（如「提问引导」）往输入框工具行里加控件后，窄屏放不下，整行会顶出卡片，
+  // 按钮"飞"到卡片外面。前端是 CSS Modules 哈希类名，写死选择器不稳，
+  // 所以这里按"谁溢出就给谁换行"来修，不依赖类名。
+  (() => {
+    const isRowNoWrap = (el) => {
+      const cs = getComputedStyle(el);
+      return (cs.display === 'flex' || cs.display === 'inline-flex') &&
+             (cs.flexDirection === 'row' || cs.flexDirection === 'row-reverse') &&
+             cs.flexWrap === 'nowrap';
+    };
+
+    const fixOnce = () => {
+      // 找最大的可编辑区
+      let editor = null;
+      let best = 0;
+      document.querySelectorAll('div[contenteditable="true"], textarea').forEach((el) => {
+        const r = el.getBoundingClientRect();
+        const a = r.width * r.height;
+        if (a > best) { best = a; editor = el; }
+      });
+      if (!editor || best < 4000) return;
+
+      // 往上找"卡片"（有圆角、够宽的第一个祖先）
+      let card = editor;
+      for (let i = 0; i < 8 && card && card !== document.body; i++) {
+        const cs = getComputedStyle(card);
+        const r = card.getBoundingClientRect();
+        const radius = parseFloat(cs.borderTopLeftRadius) || 0;
+        if (radius >= 6 && r.width >= 200) break;
+        card = card.parentElement;
+      }
+      if (!card || card === document.body) return;
+
+      card.style.maxWidth = '100%';
+      card.style.boxSizing = 'border-box';
+
+      // 卡内任何水平溢出的一行 -> 允许换行
+      card.querySelectorAll('*').forEach((el) => {
+        if (!isRowNoWrap(el)) return;
+        if (el.scrollWidth > el.clientWidth + 2) {
+          el.style.flexWrap = 'wrap';
+          el.style.rowGap = '6px';
+          el.style.columnGap = '6px';
+          el.style.maxWidth = '100%';
+          el.style.minWidth = '0';
+          Array.prototype.forEach.call(el.children, (c) => {
+            c.style.minWidth = '0';
+            c.style.flexShrink = '0';
+          });
+        }
+      });
+    };
+
+    let timer = null;
+    const schedule = () => {
+      if (timer) return;
+      timer = setTimeout(() => { timer = null; try { fixOnce(); } catch (e) {} }, 150);
+    };
+
+    window.addEventListener('resize', schedule, { passive: true });
+    window.addEventListener('orientationchange', schedule, { passive: true });
+
+    let ticks = 0;
+    const iv = setInterval(() => { schedule(); if (++ticks >= 15) clearInterval(iv); }, 1000);
+
+    try {
+      new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+    } catch (e) {}
+
+    schedule();
+  })();
+
+
+  // ---------------------------------------------------------------- 隐藏右下角悬浮按钮
+  //
+  // Xsdsh-purge 在窗口右下角放了一个固定悬浮按钮 .xsdsh-launch
+  // （position:fixed; right:16px; bottom:16px）。
+  // 手机上它会挡住输入区/发送键，需要隐藏；桌面端不经过本代理，不受影响。
+  // 只隐藏这一个悬浮按钮，其它入口（工具行「清洗面板」、页签/首页 chip）保持原样。
+  (() => {
+    const hideOnce = () => {
+      document.querySelectorAll('.xsdsh-launch, [data-testid="Xsdsh-purge-launch"]').forEach((el) => {
+        el.style.display = 'none';
+        el.setAttribute('data-dshm-hidden', '1');
+      });
+    };
+    let timer = null;
+    const schedule = () => {
+      if (timer) return;
+      timer = setTimeout(() => { timer = null; try { hideOnce(); } catch (e) {} }, 150);
+    };
+    window.addEventListener('resize', schedule, { passive: true });
+    let ticks = 0;
+    const iv = setInterval(() => { schedule(); if (++ticks >= 20) clearInterval(iv); }, 800);
+    try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-open', 'class', 'style'] }); } catch (e) {}
+    schedule();
+  })();
+
+  // ---------------------------------------------------------------- 文件卡片下载按钮 v3
+  //
+  // 目标（按用户要求）：
+  //   · 只在「聊天里的文件卡片」内部出现一个 ⤓（嵌在卡片里，绝对定位，不随滚动漂移）
+  //   · 点击 → 直接弹系统分享面板保存到手机
+  //   · 绝不跳转文件查看器
+  //
+  // 实现要点：
+  //   1) 按钮 absolute 塞进卡片内部 → 不移动
+  //   2) document 捕获阶段拦截 pointerdown/touchstart/click，
+  //      命中按钮就 stopImmediatePropagation → DSH 的卡片点击拿不到事件
+  //   3) 下载通道：原生 dshmDownload → 否则 fetch+base64 → dshmSave；失败只 alert，不导航
+  //   4) 卡片判定：必须含图标(svg/img)、高 56~190、含「文档/文件…」、不含盘符路径；每卡最多一个
+  (() => {
+    const FILE_RE = /^[^\n\r\/:*?"<>|]{1,120}\.[A-Za-z0-9]{1,12}$/;
+    const BTN = 'button[data-dshm-carddl]';
+
+    const b64 = (buf) => {
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      const CH = 0x8000;
+      for (let i = 0; i < bytes.length; i += CH) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+      return btoa(bin);
+    };
+
+    const pathFor = (name) => {
+      try {
+        const text = document.body ? document.body.innerText : '';
+        const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const re = new RegExp('([A-Za-z]:\\\\[^\\n\\r]*?' + esc + ')', 'i');
+        const m = re.exec(text || '');
+        return m ? m[1].trim() : '';
+      } catch (e) { return ''; }
+    };
+
+    // 从页面元素自身的 href/src/data-* 里找 /api/file?path=...（比正文文字可靠）
+    const findApiUrl = (name) => {
+      const want = (name || '').toLowerCase();
+      const docs = [document];
+      try {
+        document.querySelectorAll('iframe').forEach((f) => { try { if (f.contentDocument) docs.push(f.contentDocument); } catch (e) {} });
+      } catch (e) {}
+      for (const d of docs) {
+        let els = [];
+        try {
+          els = d.querySelectorAll('a[href],iframe[src],img[src],object[data],[data-href],[data-url],[data-path]');
+        } catch (e) { continue; }
+        for (const el of els) {
+          const cands = [el.getAttribute('href'), el.getAttribute('src'), el.getAttribute('data'),
+                         el.getAttribute('data-href'), el.getAttribute('data-url'), el.getAttribute('data-path')];
+          for (const c of cands) {
+            if (!c) continue;
+            try {
+              const u = new URL(c, location.href);
+              if (u.pathname.indexOf('/api/file') < 0) continue;
+              const pth = u.searchParams.get('path') || '';
+              if (pth && pth.toLowerCase().endsWith(want)) return u.href;
+            } catch (e) {}
+          }
+        }
+      }
+      return '';
+    };
+
+    // 轻量本地预取：只在卡片子树里找 /api/file 链接（零网络请求）
+    const findApiUrlScoped = (root, name) => {
+      try {
+        const want = (name || '').toLowerCase();
+        const els = root.querySelectorAll('a[href],iframe[src],img[src],object[data],[data-href],[data-url],[data-path]');
+        for (const el of els) {
+          const cands = [el.getAttribute('href'), el.getAttribute('src'), el.getAttribute('data'),
+                         el.getAttribute('data-href'), el.getAttribute('data-url'), el.getAttribute('data-path')];
+          for (const c of cands) {
+            if (!c) continue;
+            try {
+              const u = new URL(c, location.href);
+              if (u.pathname.indexOf('/api/file') < 0) continue;
+              const pth = u.searchParams.get('path') || '';
+              if (pth && pth.toLowerCase().endsWith(want)) return u.href;
+            } catch (e) {}
+          }
+        }
+      } catch (e) {}
+      return '';
+    };
+
+    // 下载进度浮层（纯本地 DOM，无网络开销）
+    let _dlToast = null;
+    const dlToast = (text) => {
+      try {
+        if (!_dlToast) {
+          _dlToast = document.createElement('div');
+          _dlToast.id = 'dshm-dl-toast';
+          _dlToast.style.cssText = 'position:fixed;left:50%;bottom:80px;transform:translateX(-50%);'
+            + 'background:rgba(0,0,0,.78);color:#fff;padding:8px 16px;border-radius:16px;font-size:13px;'
+            + 'z-index:2147483000;pointer-events:none';
+          document.body.appendChild(_dlToast);
+        }
+        _dlToast.textContent = text;
+        _dlToast.style.display = '';
+      } catch (e) {}
+    };
+    window.__dshmDlProgress = (p) => { try { dlToast('下载中 ' + Math.round(p * 100) + '%'); } catch (e) {} };
+    window.__dshmDlDone = (err) => {
+      try {
+        dlToast(err ? '下载失败' : '已下载，正在打开…');
+        setTimeout(() => { try { if (_dlToast) _dlToast.style.display = 'none'; } catch (e) {} }, 1800);
+      } catch (e) {}
+    };
+
+    const report = (payload) => {
+      try {
+        fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload), credentials: 'same-origin' }).catch(() => {});
+      } catch (e) {}
+    };
+
+    const runDownload = async (btn) => {
+      const _h = window.webkit && window.webkit.messageHandlers;
+      report({ type: 'cardbtntap', name: btn.getAttribute('data-name') || '',
+        nativeFlag: !!window.__DSHM_NATIVE_DL__, hasDl: !!(_h && _h.dshmDownload),
+        hasSave: !!(_h && _h.dshmSave),
+        path: btn.getAttribute('data-path') || pathFor(btn.getAttribute('data-name') || ''),
+        href: location.href, ts: Date.now() });
+      const name = btn.getAttribute('data-name') || '';
+      let url = btn.getAttribute('data-url') || findApiUrl(name);
+      if (!url) {
+        const p0 = btn.getAttribute('data-path') || pathFor(name)
+          || (window.__dshmPathOf ? window.__dshmPathOf(name) : '');
+        if (p0) {
+          url = new URL('/api/file?path=' + encodeURIComponent(p0), location.href).href;
+        } else {
+          // 页面里取不到：让电脑端按文件名搜真实路径
+          try {
+            const r = await fetch('/__m/find?name=' + encodeURIComponent(name), { credentials: 'include' });
+            const j = await r.json();
+            const hit = j && j.results && j.results[0];
+            if (hit && hit.path) {
+              url = new URL('/api/file?path=' + encodeURIComponent(hit.path), location.href).href;
+            }
+          } catch (e) {}
+          if (!url) { report({ type: 'cardbtnerr', name, reason: 'no-url', ts: Date.now() }); alert('没找到「' + name + '」的文件地址'); return; }
+        }
+      }
+      report({ type: 'cardbtnurl', name, url: url.slice(0, 300), cached: (window.__dshmPathOf ? window.__dshmPathOf(name) : ''), ts: Date.now() });
+      const prev = btn.textContent;
+      btn.textContent = '…';
+      try { dlToast('开始下载…'); } catch (e) {}
+      try {
+        const h = window.webkit && window.webkit.messageHandlers;
+        if (window.__DSHM_NATIVE_DL__ && h && h.dshmDownload) {
+          h.dshmDownload.postMessage({ url, name });
+        } else if (h && h.dshmSave) {
+          const res = await fetch(url, { credentials: 'include' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          h.dshmSave.postMessage({ name, data: b64(await res.arrayBuffer()) });
+          try { window.__dshmDlDone && window.__dshmDlDone(); } catch (e) {}
+        } else {
+          throw new Error('App 未提供保存通道');
+        }
+      } catch (err) {
+        alert('下载失败：' + (err && err.message ? err.message : err));
+      } finally {
+        setTimeout(() => { try { btn.textContent = prev; } catch (x) {} }, 900);
+      }
+    };
+
+    // —— 捕获阶段拦截，抢在 DSH 的卡片点击之前 ——
+    const hitBtn = (e) => {
+      try {
+        const path = e.composedPath ? e.composedPath() : [];
+        for (const n of path) {
+          if (n && n.getAttribute && n.getAttribute('data-dshm-carddl')) return n;
+        }
+      } catch (x) {}
+      let t = e.target;
+      if (t && t.nodeType === 3) t = t.parentElement;
+      return t && t.closest ? t.closest(BTN) : null;
+    };
+    // 关键：在 pointerdown / touchstart 阶段就直接执行下载，并 preventDefault。
+    // preventDefault 会取消后续 click —— 而那正是 DSH 打开查看器的触发点，
+    // 所以这样既不会跳查看器，也不需要再等 click。
+    const trigger = (e) => {
+      const b = hitBtn(e);
+      if (!b) return;
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      report({ type: 'btnhit', name: b.getAttribute('data-name') || '', ts: Date.now() });
+      if (Date.now() - (b.__lastTap || 0) < 900) return;
+      b.__lastTap = Date.now();
+      runDownload(b);
+    };
+    window.addEventListener('pointerdown', trigger, { capture: true, passive: false });
+    window.addEventListener('touchstart', trigger, { capture: true, passive: false });
+    ['pointerup', 'touchend', 'click'].forEach((type) => {
+      window.addEventListener(type, (e) => {
+        if (!hitBtn(e)) return;
+        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      }, { capture: true, passive: false });
+    });
+
+    // 诊断：把用户点到的「非我们按钮」的 HTML 上报，用来确认 DSH 自带按钮的结构
+    window.addEventListener('pointerdown', (e) => {
+      try {
+        let t = e.target;
+        if (t && t.nodeType === 3) t = t.parentElement;
+        const b = t && t.closest ? t.closest('button,[role="button"],a') : null;
+        if (!b) return;
+        if (b.getAttribute && b.getAttribute('data-dshm-carddl')) return;
+        const now = Date.now();
+        if (now - (window.__tapInfoLast || 0) < 1200) return;
+        window.__tapInfoLast = now;
+        report({ type: 'tapinfo',
+          html: (b.outerHTML || '').slice(0, 400),
+          aria: b.getAttribute('aria-label') || '',
+          title: b.getAttribute('title') || '',
+          cls: String(b.className || '').slice(0, 100),
+          ts: now });
+      } catch (x) {}
+    }, { capture: true, passive: true });
+
+    // ---- 方案A 辅助：找卡片的「外层按钮行」，以及判断按钮该不该显示 ----
+    const pickRow = (card) => {
+      try {
+        const cr = card.getBoundingClientRect();
+        if (cr.width < 40) return null;
+        const cands = [];
+        const walk = (el, depth) => {
+          if (!el || depth > 3) return;
+          for (const ch of el.children) {
+            const r = ch.getBoundingClientRect();
+            const cs = getComputedStyle(ch);
+            const isFlex = cs.display.indexOf('flex') >= 0;
+            if (isFlex && r.width >= cr.width * 0.85 && r.height >= 30 && r.height <= 190) {
+              cands.push({ el: ch, area: r.width * r.height });
+            }
+            walk(ch, depth + 1);
+          }
+        };
+        walk(card, 0);
+        // 取面积最小（最内层）的那一行，避免选到整页容器
+        cands.sort((a, b) => a.area - b.area);
+        return cands.length ? cands[0].el : null;
+      } catch (e) { return null; }
+    };
+
+    // 文档预览面板是否正盖在聊天上
+    const previewOpen = () => {
+      try {
+        const sel = '[class*="documentPreview"],[class*="document-preview"],[class*="previewPanel"],[class*="preview-panel"],[data-testid*="document-preview"]';
+        const list = document.querySelectorAll(sel);
+        for (const el of list) {
+          const r = el.getBoundingClientRect();
+          const cs = getComputedStyle(el);
+          if (r.width > innerWidth * 0.5 && r.height > innerHeight * 0.5
+              && cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0') return true;
+        }
+      } catch (e) {}
+      return false;
+    };
+
+    // 当前选中的标签页如果是文件（标题以扩展名结尾），说明在文档预览页 → 一律隐藏
+    const activeTabIsFile = () => {
+      try {
+        const tabs = document.querySelectorAll('[role="tab"][aria-selected="true"],[role="tab"][data-state="active"]');
+        for (const tab of tabs) {
+          const txt = (tab.textContent || '').trim();
+          if (/\.(pdf|docx?|xlsx?|pptx?|txt|md|csv|zip|png|jpe?g|gif|webp|mp4|mov|mp3|wav)$/i.test(txt)) return true;
+        }
+      } catch (e) {}
+      return false;
+    };
+
+    let envCache = { hide: false, at: 0 };
+    const envHide = () => {
+      const now = (window.performance && performance.now) ? performance.now() : Date.now();
+      if (now - envCache.at < 500) return envCache.hide;
+      let hide = false;
+      try { hide = previewOpen() || activeTabIsFile(); } catch (e) {}
+      envCache = { hide, at: now };
+      return hide;
+    };
+
+    // 编辑框面板的上沿（只要按钮进到这个区域以下就隐藏，避免“浮”在编辑框上）
+    const composerTop = () => {
+      try {
+        const inputs = document.querySelectorAll('textarea, div[contenteditable="true"]');
+        let top = innerHeight;
+        for (const el of inputs) {
+          const r = el.getBoundingClientRect();
+          const cs = getComputedStyle(el);
+          if (cs.display === 'none' || cs.visibility === 'hidden' || r.width < 40 || r.height < 10) continue;
+          let node = el, best = r.top;
+          for (let i = 0; i < 6 && node && node !== document.body; i++) {
+            const pr = node.getBoundingClientRect();
+            if (pr.width > innerWidth * 0.5 && pr.height > 30) best = Math.min(best, pr.top);
+            node = node.parentElement;
+          }
+          top = Math.min(top, best);
+        }
+        return top;
+      } catch (e) { return innerHeight; }
+    };
+
+    const shouldShow = (card) => {
+      try {
+        if (!card || !document.body.contains(card)) return false;
+        const r = card.getBoundingClientRect();
+        // 虚拟列表的占位/离屏卡片：尺寸异常或不在视口，全部隐藏
+        if (r.width < innerWidth * 0.5 || r.height < 40) return false;
+        if (r.bottom <= 0 || r.top >= innerHeight) return false;
+        if (previewOpen()) return false;
+        if (activeTabIsFile()) return false;
+        return true;
+      } catch (e) { return false; }
+    };
+
+    // 兜底B：fixed 按钮用 rAF 每帧跟随
+    let rafOn = false;
+    const startRaf = () => {
+      if (rafOn) return;
+      rafOn = true;
+      const loop = () => {
+        try {
+          const hide = envHide();
+          const list = document.querySelectorAll(BTN);
+          for (const b of list) {
+            if (b.getAttribute('data-mode') !== 'fixed') continue;
+            if (hide) { b.style.display = 'none'; continue; }
+            if (b.__place) b.__place();
+          }
+        } catch (e) {}
+        requestAnimationFrame(loop);
+      };
+      requestAnimationFrame(loop);
+    };
+
+    const probeOverlay = () => {
+      try {
+        const seen = window.__ovSeen || (window.__ovSeen = {});
+        const vw = innerWidth, vh = innerHeight;
+        const all = document.querySelectorAll('div,section,aside,main');
+        for (const el of all) {
+          const r = el.getBoundingClientRect();
+          if (r.width < vw * 0.6 || r.height < vh * 0.6) continue;
+          const cs = getComputedStyle(el);
+          if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') continue;
+          const cls = String(el.className || '');
+          const z = parseInt(cs.zIndex || '0', 10) || 0;
+          const key = cls.slice(0, 80) + '|' + cs.position + '|' + z;
+          if (seen[key]) continue;
+          seen[key] = 1;
+          report({ type: 'overlay', tag: el.tagName, cls: cls.slice(0, 120),
+            pos: cs.position, z, w: Math.round(r.width), h: Math.round(r.height),
+            href: location.href, ts: Date.now() });
+        }
+      } catch (e) {}
+    };
+    setInterval(() => { if (!document.hidden) probeOverlay(); }, 2500);
+
+    const refreshAll = () => {
+      const hide = envHide();
+      document.querySelectorAll(BTN).forEach((b) => {
+        const card = b.__card;
+        if (!card || !document.body.contains(card)) { b.remove(); return; }
+        b.style.display = hide ? 'none' : '';
+      });
+    };
+
+    const add = (card, name) => {
+      if (card.querySelector(BTN)) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute('data-dshm-carddl', '1');
+      btn.setAttribute('data-name', name);
+      try { const lu = findApiUrlScoped(card, name); if (lu) btn.setAttribute('data-url', lu); } catch (e) {}
+      btn.textContent = '⤓';
+      btn.title = '保存到手机';
+      // ---- 绝对定位在卡片内部（卡片强制 relative）----
+      // 已验证：absolute 随内容滚动，不会像 fixed 那样漂移。
+      try { card.style.position = 'relative'; } catch (err) {}
+      btn.style.cssText = 'position:absolute;left:12px;right:auto;top:50%;transform:translateY(-50%);'
+        + 'width:36px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,.25);'
+        + 'background:rgba(255,255,255,.10);color:#e8ece8;font-size:18px;line-height:34px;'
+        + 'text-align:center;padding:0;z-index:1';
+      card.appendChild(btn);
+      btn.setAttribute('data-mode', 'abs');
+      btn.__card = card;
+      btn.__place = () => {
+        if (envHide()) { btn.style.display = 'none'; return; }
+        let r;
+        try { r = card.getBoundingClientRect(); } catch (e) { btn.style.display = 'none'; return; }
+        if (r.width < innerWidth * 0.5 || r.height < 40) { btn.style.display = 'none'; return; }
+        if (r.bottom > composerTop() - 8) { btn.style.display = 'none'; return; }
+        btn.style.display = '';
+        // 固定在卡片最左侧（参考图位置）。只改自身 left，不动布局。
+        if (btn.style.left !== '12px') btn.style.left = '12px';
+        if (btn.style.right !== 'auto') btn.style.right = 'auto';
+      };
+
+      report({ type: 'cardbtn', action: 'add', name, mode: btn.getAttribute('data-mode') || '?', href: location.href, ts: Date.now() });
+      try {
+        const list = [];
+        card.querySelectorAll('button').forEach((b) => {
+          if (b.getAttribute('data-dshm-carddl')) return;
+          list.push({ html: (b.outerHTML || '').slice(0, 220),
+            aria: b.getAttribute('aria-label') || '', title: b.getAttribute('title') || '',
+            cls: String(b.className || '').slice(0, 80) });
+        });
+        report({ type: 'cardbtnlist', name, buttons: list, href: location.href, ts: Date.now() });
+      } catch (e) {}
+    };
+
+    // 清理旧版遗留按钮（v2 的 fixed 按钮会跟着滚动乱飞）
+    try {
+      document.querySelectorAll('button[data-dshm-cardbtn], button[data-dshm-cardbtn2]').forEach((b) => b.remove());
+    } catch (e) {}
+
+    const scan = () => {
+      // 只在「聊天页」生效：聊天页底部输入框可见；文件查看器里输入框不可见。
+      const composer = document.querySelector('textarea, div[contenteditable="true"]');
+      if (composer) {
+        const cr = composer.getBoundingClientRect();
+        const visible = composer.offsetParent !== null && cr.width > 60 && cr.height > 12
+          && cr.bottom > 0 && cr.top < window.innerHeight;
+        if (!visible) return;   // 查看器里不加按钮
+      }
+
+      let added = 0;
+      const els = document.querySelectorAll('div,span,p,a,strong,b');
+      for (const el of els) {
+        if (el.children.length !== 0) continue;
+        const name = (el.textContent || '').trim();
+        if (!FILE_RE.test(name)) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 40 || r.height < 10) continue;
+        let card = el.parentElement;
+        for (let i = 0; i < 6 && card && card !== document.body; i++) {
+          const cr = card.getBoundingClientRect();
+          if (cr.width > window.innerWidth * 0.6 && cr.height >= 56 && cr.height <= 190) {
+            const ct = card.textContent || '';
+            if (/[A-Za-z]:[\\/]/.test(ct)) break;                       // 查看器标题栏
+            if (!card.querySelector('svg,img')) break;                   // 必须有图标，排除纯文字行
+            if (card.querySelector(BTN)) break;                          // 每卡一个
+            add(card, name); added++;
+            break;
+          }
+          card = card.parentElement;
+        }
+      }
+    };
+
+    let tmr = null;
+    const schedule = () => { if (tmr) return; tmr = setTimeout(() => { tmr = null; try { scan(); } catch (e) {} }, 300); };
+    window.addEventListener('resize', schedule, { passive: true });
+    setInterval(() => { if (!document.hidden) { scan(); refreshAll(); } }, 8000);
+    setInterval(() => { if (!document.hidden) refreshAll(); }, 600);
+    window.addEventListener('scroll', () => refreshAll(), { capture: true, passive: true });
+    try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
+    scan();
+  })();
+
+  // ---------------------------------------------------------------- 文件名→真实路径 收集器
+  //
+  // 聊天列表是虚拟化的，滚出视口的消息 DOM 会被回收，正文里的「路径：D:\...」取不到。
+  // 但文件在查看器里打开时，标题栏一定显示完整路径。
+  // 所以：任何页面只要出现「盘符:\...\文件名.ext」，就把 文件名→路径 记到 localStorage，
+  // 之后在聊天里点 ⤓ 直接查缓存，不再依赖当前 DOM。
+  (() => {
+    const KEY = 'dshm.paths.v1';
+    const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { return {}; } };
+    const save = (m) => { try { localStorage.setItem(KEY, JSON.stringify(m)); } catch (e) {} };
+
+    const harvest = () => {
+      try {
+        const txt = document.body ? (document.body.textContent || '') : '';
+        if (!txt || txt.indexOf(':') < 0) return 0;
+        const re = /([A-Za-z]:\\[^\n\r"<>|]*?\.([A-Za-z0-9]{2,8}))(?![A-Za-z0-9])/g;
+        const map = load();
+        let m, n = 0;
+        while ((m = re.exec(txt)) !== null) {
+          const full = m[1].trim().replace(/[.,;，。；]+$/, '');
+          const base = full.split(/[\\/]/).pop();
+          if (!base || base.length > 120) continue;
+          const k = base.toLowerCase();
+          if (!map[k] || map[k].path !== full) { map[k] = { path: full, ts: Date.now() }; n++; }
+        }
+        if (n) save(map);
+        return n;
+      } catch (e) { return 0; }
+    };
+
+    window.__dshmPathOf = (name) => {
+      const map = load();
+      const hit = map[(name || '').toLowerCase()];
+      return hit ? hit.path : '';
+    };
+
+    setInterval(() => { if (!document.hidden) harvest(); }, 6000);
+    harvest();
+  })();
+
+  // ---------------------------------------------------------------- 录音结束通知
+  //
+  // 原生侧只有在网页真正请求麦克风时才把音频会话切到 playAndRecord，
+  // 录音结束必须切回 playback —— 否则蓝牙会一直停在 HFP 窄带，
+  // 之后播放 TTS 就会「炸音」。
+  // 这里包装 getUserMedia，在音轨 ended 或被 stop() 时通知原生。
+  (() => {
+    const post = () => {
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.dshmMicEnd) {
+          window.webkit.messageHandlers.dshmMicEnd.postMessage(1);
+        }
+      } catch (e) { /* 非 App 环境忽略 */ }
+    };
+
+    const md = navigator.mediaDevices;
+    if (md && typeof md.getUserMedia === 'function') {
+      const orig = md.getUserMedia.bind(md);
+      md.getUserMedia = function (constraints) {
+        return orig(constraints).then((stream) => {
+          try {
+            stream.getTracks().forEach((track) => {
+              track.addEventListener('ended', post);
+            });
+          } catch (e) {}
+          return stream;
+        });
+      };
+    }
+
+    // 很多录音实现是调 track.stop()，它不会触发 ended 事件
+    if (typeof MediaStreamTrack !== 'undefined' && MediaStreamTrack.prototype && MediaStreamTrack.prototype.stop) {
+      const origStop = MediaStreamTrack.prototype.stop;
+      MediaStreamTrack.prototype.stop = function () {
+        try { origStop.call(this); } finally { post(); }
+      };
+    }
+  })();
+  // ---------------------------------------------------------------- 语音面板几何诊断
+  //
+  // 「按住说话」面板是 bairen-persona 插件画的，几何由 composerBox() 每帧决定。
+  // 出现「面板浮在输入框上方、比输入框高一倍」时，需要知道它到底量到了什么。
+  // 面板出现时把三个矩形一次性报回电脑，比盲改 CSS 快得多。
+  (() => {
+    let reported = false;
+    const tick = () => {
+      const panel = document.getElementById('dsh-ptt-face');
+      if (!panel || reported) return;
+      const pr = panel.getBoundingClientRect();
+      if (pr.width < 40) return;   // 还没真正布局
+
+      const editors = Array.from(document.querySelectorAll('div[contenteditable="true"], textarea'));
+      const editor = editors
+        .map((el) => ({ el, r: el.getBoundingClientRect() }))
+        .sort((a, b) => (b.r.width * b.r.height) - (a.r.width * a.r.height))[0];
+
+      const mic = document.querySelector('[data-dsh-ptt]');
+      const mr = mic ? mic.getBoundingClientRect() : null;
+
+      reported = true;
+      const rect = (r) => r ? {
+        left: Math.round(r.left), top: Math.round(r.top),
+        w: Math.round(r.width), h: Math.round(r.height),
+      } : null;
+
+      fetch('/__m/diag', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          type: 'ptt-geometry',
+          patch: window.__BAIREN_PTT_PATCH__ || 'unknown',
+          viewport: { w: window.innerWidth, h: window.innerHeight },
+          panel: rect(pr),
+          editor: editor ? rect(editor.r) : null,
+          mic: rect(mr),
+          hasMic: !!mic,
+          secure: window.isSecureContext === true,
+        }),
+        credentials: 'same-origin',
+      }).catch(() => {});
+    };
+    setInterval(tick, 5000);
+  })();
+  // ---------------------------------------------------------------- 布局探针
+  const describe = (el) => {
+    const cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 3).join('.') : '';
+    const id = el.id ? `#${el.id}` : '';
+    return `${el.tagName.toLowerCase()}${id}${cls ? '.' + cls : ''}`;
+  };
+
+  /** 祖上有 overflow:hidden/auto/scroll 的，说明这块内容是被设计成裁剪的，不算溢出。 */
+  const clippedByAncestor = (el) => {
+    let p = el.parentElement;
+    while (p && p !== document.body) {
+      const s = getComputedStyle(p);
+      if (s.overflowX === 'hidden' || s.overflowX === 'auto' || s.overflowX === 'scroll') return true;
+      p = p.parentElement;
+    }
+    return false;
+  };
+
+  /** 只带结构，不带正文，避免把对话内容回传。 */
+  const chainOf = (el, depth = 4) => {
+    const out = [];
+    let p = el.parentElement;
+    for (let i = 0; i < depth && p && p !== document.documentElement; i += 1) {
+      const s = getComputedStyle(p);
+      const r = p.getBoundingClientRect();
+      out.push({
+        el: describe(p),
+        rectW: Math.round(r.width),
+        display: s.display,
+        flexWrap: s.flexWrap,
+        flexShrink: s.flexShrink,
+        overflowX: s.overflowX,
+        gap: s.gap,
+      });
+      p = p.parentElement;
+    }
+    return out;
+  };
+
+  const scanOverflow = () => {
+    const vw = window.innerWidth;
+    const found = [];
+    const clipped = [];
+    const nodes = document.querySelectorAll('body *');
+    for (const el of nodes) {
+      const r = el.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) continue;
+      const overRight = r.right - vw;
+      const overLeft = -r.left;
+      const worst = Math.max(overRight, overLeft);
+      if (worst <= 1) continue;
+      const style = getComputedStyle(el);
+      if (style.visibility === 'hidden' || style.display === 'none' || style.opacity === '0') continue;
+
+      const entry = {
+        el: describe(el),
+        over: Math.round(worst),
+        dir: overRight >= overLeft ? 'right' : 'left',
+        rect: { l: Math.round(r.left), t: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) },
+        position: style.position,
+        minWidth: style.minWidth,
+        width: style.width,
+        flexShrink: style.flexShrink,
+        whiteSpace: style.whiteSpace,
+      };
+
+      // 左侧越界且整块在屏幕外 = 侧栏收起的正常表现，不算问题
+      if (overRight <= 0) {
+        clipped.push({ ...entry, why: 'offscreen-left' });
+        continue;
+      }
+      if (clippedByAncestor(el)) {
+        clipped.push({ ...entry, why: 'ancestor-clips' });
+        continue;
+      }
+      entry.chain = chainOf(el);
+      found.push(entry);
+    }
+    found.sort((a, b) => b.over - a.over);
+    clipped.sort((a, b) => b.over - a.over);
+    return {
+      viewport: { w: vw, h: window.innerHeight, dpr: window.devicePixelRatio },
+      mode: inWebView ? 'webview' : (standalone ? 'standalone' : 'safari'),
+      scanned: nodes.length,
+      overflowing: found.length,
+      suppressed: clipped.length,
+      worst: found.slice(0, 12),
+      suppressedSample: clipped.slice(0, 8),
+    };
+  };
+
+  /**
+   * 专门量输入区那条工具条，不管它有没有溢出都回报。
+   * 插件按钮是运行时注入的（回退/清洗面板/Hook 拦截/数据库/…），
+   * 主 CSS 里查不到，只能这样拿真实结构与宽度。
+   */
+  const probeComposer = () => {
+    const bar = document.querySelector('[class*="_trailing"]');
+    if (!bar) return { found: false };
+    const s = getComputedStyle(bar);
+    const r = bar.getBoundingClientRect();
+    const kids = Array.from(bar.children).slice(0, 14).map((c) => {
+      const cr = c.getBoundingClientRect();
+      const cs = getComputedStyle(c);
+      return {
+        el: describe(c),
+        w: Math.round(cr.width),
+        h: Math.round(cr.height),
+        label: (c.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 12),
+        display: cs.display,
+        flexShrink: cs.flexShrink,
+        marginLeft: cs.marginLeft,
+        marginRight: cs.marginRight,
+      };
+    });
+    const parent = bar.parentElement;
+    const ps = parent ? getComputedStyle(parent) : null;
+    return {
+      found: true,
+      el: describe(bar),
+      rectW: Math.round(r.width),
+      scrollW: bar.scrollWidth,
+      overflowX: s.overflowX,
+      flexWrap: s.flexWrap,
+      flexShrink: s.flexShrink,
+      gap: s.gap,
+      minWidth: s.minWidth,
+      parentEl: parent ? describe(parent) : null,
+      parentDisplay: ps ? ps.display : null,
+      parentFlexWrap: ps ? ps.flexWrap : null,
+      parentRectW: parent ? Math.round(parent.getBoundingClientRect().width) : null,
+      childCount: bar.children.length,
+      children: kids,
+      viewportW: window.innerWidth,
+    };
+  };
+
+  /** 量一下安全区实际值：App 里 env() 应该有非零值，Safari 标签页里是 0。 */  const probeSafeArea = () => {
+    const d = document.createElement('div');
+    d.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;'
+      + 'padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);'
+      + 'padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);';
+    document.body.appendChild(d);
+    const s = getComputedStyle(d);
+    const env = {
+      top: s.paddingTop, bottom: s.paddingBottom, left: s.paddingLeft, right: s.paddingRight,
+    };
+    d.remove();
+    const rootEl = document.getElementById('root');
+    const rs = rootEl ? getComputedStyle(rootEl) : null;
+    return {
+      env,
+      rootHeight: rs ? rs.height : 'n/a',
+      rootPaddingBottom: rs ? rs.paddingBottom : 'n/a',
+      rootPaddingTop: rs ? rs.paddingTop : 'n/a',
+      standaloneFlag: root.dataset.dshmStandalone || 'none',
+      webviewFlag: root.dataset.dshmWebview || 'none',
+    };
+  };
+
+  /// 媒体能力快照：语音输入要求安全上下文，这里把判断依据一并上报，
+  /// 免得每次靠猜「到底是 http 还是权限没给」。
+  const capabilitySnapshot = () => {
+    const ctx = window.AudioContext || window.webkitAudioContext;
+    let ctxState = 'none';
+    try {
+      if (ctx) {
+        const probe = new ctx();
+        ctxState = probe.state;
+        probe.close && probe.close();
+      }
+    } catch { ctxState = 'error'; }
+
+    return {
+      type: 'caps',
+      jsBuild: (window.__DSHM_JS_V || 'unknown'),
+      secureContext: window.isSecureContext === true,
+      protocol: location.protocol,
+      host: location.host,
+      hasMediaDevices: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia),
+      hasAudioContext: !!ctx,
+      audioContextState: ctxState,
+      hasSpeechSynthesis: !!window.speechSynthesis,
+      hasMediaRecorder: typeof MediaRecorder !== 'undefined',
+      pttPatch: window.__BAIREN_PTT_PATCH__ || 'absent',
+      pttMode: !!(window.__DSH_PTT_MODE__ && window.__DSH_PTT_MODE__.value),
+      pttToggleReady: typeof window.__DSH_PTT_TOGGLE__ === 'function',
+      mode: inWebView ? 'webview' : (standalone ? 'standalone' : 'safari'),
+    };
+  };
+
+  const reportCapabilities = () => {
+    try {
+      fetch('/__m/diag', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(capabilitySnapshot()),
+        credentials: 'same-origin',
+      }).catch(() => {});
+    } catch { /* 上报失败不影响页面 */ }
+  };
+
+  // 每次加载都报一次，成本很低，能直接看出当前通道有没有麦克风权限
+  setTimeout(reportCapabilities, 1500);
+
+  const report = () => {
+    try {
+      const data = scanOverflow();
+      data.safeArea = probeSafeArea();
+      data.composer = probeComposer();
+      console.log('[dshm] overflow report', data);
+      fetch('/__m/diag', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(data),
+        credentials: 'same-origin',
+      }).catch(() => {});
+    } catch (err) {
+      console.log('[dshm] probe failed', err);
+    }
+  };
+
+  // 布局探针默认不自动跑：早期为了定位窄屏溢出才每次上报，
+  // 问题解决后没必要长期往磁盘写。需要时在地址后加 #probe，
+  // 或在 Safari 控制台里调 dshmProbe()。（confirm/alert 的上报不受影响，仍然常开）
+  let fired = false;
+  const schedule = () => {
+    if (fired) return;
+    fired = true;
+    setTimeout(report, 3500);
+  };
+  window.dshmProbe = report;
+  if (location.hash === '#probe') {
+    if (document.readyState === 'complete') schedule();
+    else window.addEventListener('load', schedule, { once: true });
+  }
 })();
 
-// ---------- Android composer 重排 (ported from iOS)（2026-12-16 晚，按用户要求） ----------
+// ---------- iOS composer 重排（2026-12-16 晚，按用户要求） ----------
 // 需求：隐藏 白刃破甲v2(图一) 和 UNIT-02模型选择(图二)；Hook 拦截 移到 UNIT-02 原位；
 // 回退/清洗面板(图四) + 46%上下文表/发送键(图五) 移到第二行空余处。
-// ported from iOS mobile.js — 仅 Android 生效
+// 只改 iOS 的 mobile.js（Android 用 mobile-android.js，不受影响）。
 (function () {
   function tx(e) { return (e.textContent || '').replace(/\s+/g, ' ').trim(); }
   function rootFromEditable() {
@@ -374,6 +1341,7 @@
           var qa = Array.from(tools.querySelectorAll('div')).filter(function (e) {
             return tx(e).indexOf('提问引导') >= 0 && e.getBoundingClientRect().width >= 120 && e.getBoundingClientRect().width <= 200;
           })[0] || null;
+          if (qa) qa.setAttribute('data-dshm-qa', '1');
           var seq = [addBtn, shot, photo, hook, qa, modes, rewind, clean, mic, tts, model];
           items.forEach(function (it) { it.style.order = '999'; });
           seq.forEach(function (el, i) { if (el) el.style.order = String(i); });
@@ -383,4 +1351,136 @@
   }
   setInterval(apply, 1200);
   setTimeout(apply, 800);
+})();
+
+// ---------- iOS composer 重排后位置探针 v3 ----------
+(function () {
+  if (sessionStorage.getItem('_iosComposerProbe3')) return;
+  setTimeout(function () {
+    try {
+      var ta = document.querySelector('[contenteditable="true"]');
+      if (!ta) return;
+      var root = ta;
+      for (var i = 0; i < 8 && root; i++) { if (String(root.className || '').indexOf('GRgSLq_root') >= 0) break; root = root.parentElement; }
+      if (!root) return;
+      var tools = root.querySelector('[class*="_tools"]');
+      var out = [];
+      if (tools) {
+        Array.from(tools.children).forEach(function (el) {
+          var r = el.getBoundingClientRect();
+          out.push({ tag: el.tagName, c: String(el.className || '').slice(0, 60), t: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 18), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) });
+        });
+      }
+      fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'iosprobe', v1: 3, vw: innerWidth, vh: innerHeight, toolsChildren: out }),
+        credentials: 'same-origin' }).catch(function () {});
+      sessionStorage.setItem('_iosComposerProbe3', '1');
+    } catch (e) {}
+  }, 4200);
+})();
+
+// ---------- iOS composer 重排后全树探针 v4（含 aria） ----------
+(function () {
+  if (sessionStorage.getItem('_iosComposerProbe4')) return;
+  setTimeout(function () {
+    try {
+      var ta = document.querySelector('[contenteditable="true"]');
+      if (!ta) return;
+      var root = ta;
+      for (var i = 0; i < 8 && root; i++) { if (String(root.className || '').indexOf('GRgSLq_root') >= 0) break; root = root.parentElement; }
+      if (!root) return;
+      var out = []; var seen = 0;
+      function walk(el, d) {
+        if (seen > 140 || d > 7) return;
+        seen++;
+        var r = el.getBoundingClientRect();
+        out.push({ d: d, tag: el.tagName, c: String(el.className || '').slice(0, 70), a: (el.getAttribute && (el.getAttribute('aria-label') || '')) || '', t: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 18), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) });
+        for (var j = 0; j < el.children.length; j++) walk(el.children[j], d + 1);
+      }
+      walk(root, 0);
+      fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'iosprobe', v1: 4, vw: innerWidth, vh: innerHeight, items: out }),
+        credentials: 'same-origin' }).catch(function () {});
+      sessionStorage.setItem('_iosComposerProbe4', '1');
+    } catch (e) {}
+  }, 4200);
+})();
+// ---------- iOS composer 重排后全树探针 v5（含 aria） ----------
+(function () {
+  if (sessionStorage.getItem('_iosComposerProbe5')) return;
+  setTimeout(function () {
+    try {
+      var ta = document.querySelector('[contenteditable="true"]');
+      if (!ta) return;
+      var root = ta;
+      for (var i = 0; i < 8 && root; i++) { if (String(root.className || '').indexOf('GRgSLq_root') >= 0) break; root = root.parentElement; }
+      if (!root) return;
+      var out = []; var seen = 0;
+      function walk(el, d) {
+        if (seen > 140 || d > 7) return;
+        seen++;
+        var r = el.getBoundingClientRect();
+        out.push({ d: d, tag: el.tagName, c: String(el.className || '').slice(0, 70), a: (el.getAttribute && (el.getAttribute('aria-label') || '')) || '', t: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 18), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) });
+        for (var j = 0; j < el.children.length; j++) walk(el.children[j], d + 1);
+      }
+      walk(root, 0);
+      fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'iosprobe', v1: 5, vw: innerWidth, vh: innerHeight, items: out }),
+        credentials: 'same-origin' }).catch(function () {});
+      sessionStorage.setItem('_iosComposerProbe5', '1');
+    } catch (e) {}
+  }, 4200);
+})();
+// ---------- iOS composer 重排后全树探针 v5（含 aria） ----------
+(function () {
+  if (sessionStorage.getItem('_iosComposerProbe6')) return;
+  setTimeout(function () {
+    try {
+      var ta = document.querySelector('[contenteditable="true"]');
+      if (!ta) return;
+      var root = ta;
+      for (var i = 0; i < 8 && root; i++) { if (String(root.className || '').indexOf('GRgSLq_root') >= 0) break; root = root.parentElement; }
+      if (!root) return;
+      var out = []; var seen = 0;
+      function walk(el, d) {
+        if (seen > 140 || d > 7) return;
+        seen++;
+        var r = el.getBoundingClientRect();
+        out.push({ d: d, tag: el.tagName, c: String(el.className || '').slice(0, 70), a: (el.getAttribute && (el.getAttribute('aria-label') || '')) || '', t: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 18), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) });
+        for (var j = 0; j < el.children.length; j++) walk(el.children[j], d + 1);
+      }
+      walk(root, 0);
+      fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'iosprobe', v1: 6, vw: innerWidth, vh: innerHeight, items: out }),
+        credentials: 'same-origin' }).catch(function () {});
+      sessionStorage.setItem('_iosComposerProbe6', '1');
+    } catch (e) {}
+  }, 4200);
+})();
+
+// ---------- iOS composer 重排后全树探针 v5（含 aria） ----------
+(function () {
+  if (sessionStorage.getItem('_iosComposerProbe9')) return;
+  setTimeout(function () {
+    try {
+      var ta = document.querySelector('[contenteditable="true"]');
+      if (!ta) return;
+      var root = ta;
+      for (var i = 0; i < 8 && root; i++) { if (String(root.className || '').indexOf('GRgSLq_root') >= 0) break; root = root.parentElement; }
+      if (!root) return;
+      var out = []; var seen = 0;
+      function walk(el, d) {
+        if (seen > 140 || d > 7) return;
+        seen++;
+        var r = el.getBoundingClientRect();
+        out.push({ d: d, tag: el.tagName, c: String(el.className || '').slice(0, 70), a: (el.getAttribute && (el.getAttribute('aria-label') || '')) || '', t: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 18), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) });
+        for (var j = 0; j < el.children.length; j++) walk(el.children[j], d + 1);
+      }
+      walk(root, 0);
+      fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'iosprobe', v1: 9, vw: innerWidth, vh: innerHeight, items: out }),
+        credentials: 'same-origin' }).catch(function () {});
+      sessionStorage.setItem('_iosComposerProbe9', '1');
+    } catch (e) {}
+  }, 4200);
 })();

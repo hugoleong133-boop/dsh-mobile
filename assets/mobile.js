@@ -1319,11 +1319,9 @@ window.__DSHM_JS_V = 'rb-20261206-2';
 
       // 模型列表 → 麦克风前面
       if (model && mic && model.parentNode !== mic.parentNode) { try { mic.parentNode.insertBefore(model, mic); } catch (e) {} }
-      // 发送 → 第二行最后（flex item 直接排）；并把空掉的 trailing 收掉（去掉多余空白）
-      if (send && send.parentNode !== tools) { try { tools.appendChild(send); } catch (e) {} }
-      if (send) { try { send.style.position = ''; send.style.top = ''; } catch (e) {} }
-      var trailing = root.querySelector('[class*="_trailing"]');
-      if (trailing) { try { trailing.style.display = 'none'; } catch (e) {} }
+      // 发送 → 原来模型列表的位置（standardControls）
+      if (std && send && send.parentNode !== std) { try { std.appendChild(send); } catch (e) {} }
+      if (send) { try { send.style.position = 'relative'; send.style.top = '-18px'; } catch (e) {} }
       // 上下文 → 回 dock 原位
       if (dockEl && meter && meter.parentNode !== dockEl) { try { dockEl.appendChild(meter); } catch (e) {} }
 
@@ -1341,7 +1339,7 @@ window.__DSHM_JS_V = 'rb-20261206-2';
           var qa = Array.from(tools.querySelectorAll('div')).filter(function (e) {
             return tx(e).indexOf('提问引导') >= 0 && e.getBoundingClientRect().width >= 120 && e.getBoundingClientRect().width <= 200;
           })[0] || null;
-          var seq = [addBtn, shot, photo, hook, qa, modes, rewind, clean, mic, tts, model, send];
+          var seq = [addBtn, shot, photo, hook, qa, modes, rewind, clean, mic, tts, model];
           items.forEach(function (it) { it.style.order = '999'; });
           seq.forEach(function (el, i) { if (el) el.style.order = String(i); });
           window.__dshmFinalOrderDone = true;
@@ -1458,56 +1456,3 @@ window.__DSHM_JS_V = 'rb-20261206-2';
   }, 4200);
 })();
 
-// ---------- iOS composer 重排后全树探针 v5（含 aria） ----------
-(function () {
-  if (sessionStorage.getItem('_iosComposerProbe7')) return;
-  setTimeout(function () {
-    try {
-      var ta = document.querySelector('[contenteditable="true"]');
-      if (!ta) return;
-      var root = ta;
-      for (var i = 0; i < 8 && root; i++) { if (String(root.className || '').indexOf('GRgSLq_root') >= 0) break; root = root.parentElement; }
-      if (!root) return;
-      var out = []; var seen = 0;
-      function walk(el, d) {
-        if (seen > 140 || d > 7) return;
-        seen++;
-        var r = el.getBoundingClientRect();
-        out.push({ d: d, tag: el.tagName, c: String(el.className || '').slice(0, 70), a: (el.getAttribute && (el.getAttribute('aria-label') || '')) || '', t: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 18), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) });
-        for (var j = 0; j < el.children.length; j++) walk(el.children[j], d + 1);
-      }
-      walk(root, 0);
-      fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ type: 'iosprobe', v1: 6, vw: innerWidth, vh: innerHeight, items: out }),
-        credentials: 'same-origin' }).catch(function () {});
-      sessionStorage.setItem('_iosComposerProbe7', '1');
-    } catch (e) {}
-  }, 4200);
-})();
-
-// ---------- iOS composer 重排后全树探针 v5（含 aria） ----------
-(function () {
-  if (sessionStorage.getItem('_iosComposerProbe8')) return;
-  setTimeout(function () {
-    try {
-      var ta = document.querySelector('[contenteditable="true"]');
-      if (!ta) return;
-      var root = ta;
-      for (var i = 0; i < 8 && root; i++) { if (String(root.className || '').indexOf('GRgSLq_root') >= 0) break; root = root.parentElement; }
-      if (!root) return;
-      var out = []; var seen = 0;
-      function walk(el, d) {
-        if (seen > 140 || d > 7) return;
-        seen++;
-        var r = el.getBoundingClientRect();
-        out.push({ d: d, tag: el.tagName, c: String(el.className || '').slice(0, 70), a: (el.getAttribute && (el.getAttribute('aria-label') || '')) || '', t: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 18), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) });
-        for (var j = 0; j < el.children.length; j++) walk(el.children[j], d + 1);
-      }
-      walk(root, 0);
-      fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ type: 'iosprobe', v1: 8, vw: innerWidth, vh: innerHeight, items: out }),
-        credentials: 'same-origin' }).catch(function () {});
-      sessionStorage.setItem('_iosComposerProbe8', '1');
-    } catch (e) {}
-  }, 4200);
-})();

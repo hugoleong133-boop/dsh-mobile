@@ -159,3 +159,24 @@ html, body { max-width: 100vw; overflow-x: hidden; }
     line-height: 1.35 !important;
   }
 }
+
+/* inline-groups: 各组本来占满整行（width:100%），改回按内容宽度，
+   让 _tools / _standardControls / _trailing 能各自按剩余空位并排，而不是每组霸一行 */
+@media (max-width: 620px) {
+  [class*='_trailing'],
+  [class*='_standardControls'],
+  [class*='_tools'] {
+    width: auto !important;
+    max-width: 100% !important;
+    display: inline-flex !important;
+    flex-wrap: wrap !important;
+    align-items: center;
+  }
+  [class*='_row'],
+  [class*='_trailing'],
+  [class*='_standardControls'],
+  [class*='_tools'] {
+    gap: 2px 4px !important;
+  }
+  [class*='_row'] { display: flex !important; flex-wrap: wrap !important; align-items: center; }
+}

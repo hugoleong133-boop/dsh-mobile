@@ -1484,3 +1484,25 @@ window.__DSHM_JS_V = 'rb-20261206-2';
     } catch (e) {}
   }, 4200);
 })();
+
+// ---------- android permission-click probe (2026-12-16 23:45) ----------
+(function () {
+  function send(o) {
+    try { fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(o), credentials: 'same-origin' }).catch(function () {}); } catch (e) {}
+  }
+  window.addEventListener('error', function (e) { send({ type: 'adjs', msg: String(e.message || e.error || '').slice(0, 300), src: String(e.filename || '').slice(-80), line: e.lineno || 0 }); });
+  window.addEventListener('unhandledrejection', function (e) { send({ type: 'adjs', msg: 'rejection:' + String(e.reason || '').slice(0, 200) }); });
+  document.addEventListener('click', function (e) {
+    try {
+      var b = e.target && e.target.closest ? e.target.closest('button') : null;
+      if (!b) return;
+      var al = String(b.getAttribute('aria-label') || '') + '|' + String(b.getAttribute('title') || '');
+      if (/权限|permission|mode/i.test(al)) {
+        send({ type: 'adclick', label: al.slice(0, 120), cls: String(b.className || '').slice(0, 80), disabled: b.disabled === true, ts: Date.now() });
+        setTimeout(function () {
+          send({ type: 'adclick', after: true, menus: document.querySelectorAll('[role="menu"],[role="dialog"],[role="listbox"]').length, ts: Date.now() });
+        }, 600);
+      }
+    } catch (err) {}
+  }, true);
+})();

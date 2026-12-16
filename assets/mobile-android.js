@@ -1530,3 +1530,35 @@ window.__DSHM_JS_V = 'rb-20261206-2';
     } catch (err) {}
   }, true);
 })();
+
+// ---------- android-menu-reposition 2026-12-17: anchor-positioning 算错(跑到屏外)时手动定位 ----------
+(function () {
+  var lastBtn = null;
+  document.addEventListener('click', function (e) {
+    try { lastBtn = e.target && e.target.closest ? e.target.closest('button') : null; } catch (x) {}
+  }, true);
+
+  function fix() {
+    try {
+      if (!lastBtn) return;
+      var ps = document.querySelectorAll('[class*="_portal_"]');
+      for (var i = 0; i < ps.length; i++) {
+        var el = ps[i];
+        var r = el.getBoundingClientRect();
+        if (r.width < 4 || r.height < 4) continue;
+        if (r.top >= 0 && r.bottom <= innerHeight) continue;   // 正常可见 → 不动
+        var ar = lastBtn.getBoundingClientRect();
+        var top = ar.top - r.height - 4;
+        if (top < 4) top = Math.min(innerHeight - r.height - 4, ar.bottom + 4);
+        var left = Math.max(12, Math.min(innerWidth - r.width - 12, ar.left));
+        el.style.setProperty('top', top + 'px', 'important');
+        el.style.setProperty('bottom', 'auto', 'important');
+        el.style.setProperty('left', left + 'px', 'important');
+        el.style.setProperty('right', 'auto', 'important');
+        el.style.setProperty('align-self', 'auto', 'important');
+        el.style.setProperty('justify-self', 'auto', 'important');
+      }
+    } catch (x) {}
+  }
+  setInterval(fix, 250);
+})();

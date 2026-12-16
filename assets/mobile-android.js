@@ -273,3 +273,70 @@
   })();
 
 })();
+  // ---------- composer 重排 (2026-12-16) ----------
+  (function () {
+    function qa(sel, root) { return Array.from((root || document).querySelectorAll(sel)); }
+    function tx(e) { return (e.textContent || '').replace(/\s+/g, ' ').trim(); }
+    function btnByText(label) {
+      var c = qa('button,[role="button"],a');
+      var best = null;
+      for (var i = 0; i < c.length; i++) {
+        var v = tx(c[i]);
+        if (v.indexOf(label) >= 0 && (!best || v.length < tx(best).length)) best = c[i];
+      }
+      return best;
+    }
+    function apply() {
+      try {
+        var tools = document.querySelector('[class*="_tools"]');
+        if (!tools) return;
+
+        // 1) 隐藏 白刃破甲 / 默认主题
+        ['白刃破甲', '默认主题'].forEach(function (lab) {
+          var b = btnByText(lab);
+          if (b) { b.style.display = 'none'; }
+        });
+
+        // 2) 找相机按钮：tools 里除 add 以外、无文字、带 svg 的按钮里第 2 个（剪刀第 1）
+        var icons = Array.from(tools.children).filter(function (k) {
+          var cls = String(k.className || '');
+          return k.querySelector && k.querySelector('svg') && tx(k) === '' && cls.indexOf('add') < 0;
+        });
+        var cam = icons[1] || icons[0] || null;
+
+        if (cam) {
+          var after = cam;
+          ['回退', '清洗面板', 'Hook 拦截'].forEach(function (lab) {
+            var b = btnByText(lab);
+            if (!b) return;
+            if (b.getAttribute('data-dshm-moved') === '1') return;
+            try {
+              after.parentNode.insertBefore(b, after.nextSibling);
+              after = b;
+              b.setAttribute('data-dshm-moved', '1');
+            } catch (e) {}
+          });
+        }
+
+        // 3) 模型选择按钮 (UNIT-02 / u2-chip) -> 放到 提问引导 那个块的后面（第二行空位）
+        var chip = document.querySelector('.u2-chip') || null;
+        if (!chip) {
+          var c2 = qa('button,[role="button"]');
+          for (var i = 0; i < c2.length; i++) {
+            if (/^UNIT-\d+/.test(tx(c2[i]))) { chip = c2[i]; break; }
+          }
+        }
+        var qaBlock = btnByText('提问引导');
+        if (chip && qaBlock && chip.getAttribute('data-dshm-moved') !== '1' && chip.contains(qaBlock) === false) {
+          var blk = qaBlock;
+          while (blk.parentElement && blk.parentElement !== tools && blk.parentElement.tagName !== 'BODY') blk = blk.parentElement;
+          if (blk && blk.parentElement) {
+            blk.parentElement.insertBefore(chip, blk.nextSibling);
+            chip.setAttribute('data-dshm-moved', '1');
+          }
+        }
+      } catch (e) {}
+    }
+    setInterval(apply, 1200);
+    apply();
+  })();

@@ -1241,32 +1241,41 @@ window.__DSHM_JS_V = 'rb-20261206-2';
   }
 })();
 
-// ---------- iOS composer 结构探针（一次，2026-12-16 晚） ----------
+// ---------- iOS composer 结构探针 v2（2026-12-16 晚） ----------
 (function () {
-  if (sessionStorage.getItem('_iosComposerProbe')) return;
+  if (sessionStorage.getItem('_iosComposerProbe2')) return;
   function clsOf(e) { try { return String(e.className || '').slice(0, 90); } catch (x) { return ''; } }
   function run() {
     try {
-      var tas = Array.from(document.querySelectorAll('textarea'));
-      if (!tas.length) return;
-      var ta = tas[0];
-      var bar = ta.closest('[class*="_row"]');
+      var ta = document.querySelector('[contenteditable="true"], textarea');
+      if (!ta) { return; }
+      var anc = [];
+      var e = ta;
+      for (var i = 0; i < 8 && e; i++) { anc.push(e.tagName + '.' + clsOf(e)); e = e.parentElement; }
       var out = [];
       var seen = 0;
-      function walk(e, depth) {
-        if (seen > 90 || depth > 6) return;
+      function walk(el, depth) {
+        if (seen > 110 || depth > 7) return;
         seen++;
-        var r = e.getBoundingClientRect();
-        var tx = (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24);
-        out.push({ d: depth, tag: e.tagName, c: clsOf(e), t: tx, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) });
-        for (var i = 0; i < e.children.length; i++) walk(e.children[i], depth + 1);
+        var r = el.getBoundingClientRect();
+        var tx = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+        out.push({ d: depth, tag: el.tagName, c: clsOf(el), t: tx, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) });
+        for (var i = 0; i < el.children.length; i++) walk(el.children[i], depth + 1);
       }
-      if (bar) walk(bar, 0);
+      // 从 contenteditable 往上找最像 composer 容器的祖先（class 含 _row 或 _root）
+      var top = ta;
+      for (var k = 0; k < 8 && top; k++) {
+        var c = clsOf(top);
+        if (c.indexOf('_row') >= 0 || c.indexOf('_root') >= 0) break;
+        top = top.parentElement;
+      }
+      if (top) walk(top, 0);
       fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ type: 'iosprobe', v1: 1, vw: window.innerWidth, vh: window.innerHeight,
-          barClass: bar ? clsOf(bar) : null, items: out }), credentials: 'same-origin' }).catch(function () {});
-      sessionStorage.setItem('_iosComposerProbe', '1');
-    } catch (e) {}
+        body: JSON.stringify({ type: 'iosprobe', v1: 2, vw: window.innerWidth, vh: window.innerHeight,
+          ta: ta.tagName + '.' + clsOf(ta), ancestors: anc, top: top ? clsOf(top) : null, items: out }),
+        credentials: 'same-origin' }).catch(function () {});
+      sessionStorage.setItem('_iosComposerProbe2', '1');
+    } catch (er) {}
   }
   setTimeout(run, 2600);
 })();

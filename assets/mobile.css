@@ -204,3 +204,10 @@ html[data-dshm-keyboard] #root {
   [class*='GRgSLq_root'] { padding-bottom: 0 !important; }
   [class*='GRgSLq_dock'] { padding-top: 2px !important; }
 }
+
+/* dshm-composer-down 2026-12-16: 把编辑面板整体再往下挪一点——底部安全区留白 34px 里让出 16px */
+@media (max-width: 560px) {
+  html[data-dshm-webview] #root {
+    padding-bottom: max(0px, calc(var(--dshm-safe-bottom) - 16px)) !important;
+  }
+}

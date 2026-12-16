@@ -1337,3 +1337,30 @@ window.__DSHM_JS_V = 'rb-20261206-2';
   }, 4200);
 })();
 
+// ---------- iOS composer 重排后全树探针 v4（含 aria） ----------
+(function () {
+  if (sessionStorage.getItem('_iosComposerProbe4')) return;
+  setTimeout(function () {
+    try {
+      var ta = document.querySelector('[contenteditable="true"]');
+      if (!ta) return;
+      var root = ta;
+      for (var i = 0; i < 8 && root; i++) { if (String(root.className || '').indexOf('GRgSLq_root') >= 0) break; root = root.parentElement; }
+      if (!root) return;
+      var out = []; var seen = 0;
+      function walk(el, d) {
+        if (seen > 140 || d > 7) return;
+        seen++;
+        var r = el.getBoundingClientRect();
+        out.push({ d: d, tag: el.tagName, c: String(el.className || '').slice(0, 70), a: (el.getAttribute && (el.getAttribute('aria-label') || '')) || '', t: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 18), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) });
+        for (var j = 0; j < el.children.length; j++) walk(el.children[j], d + 1);
+      }
+      walk(root, 0);
+      fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'iosprobe', v1: 4, vw: innerWidth, vh: innerHeight, items: out }),
+        credentials: 'same-origin' }).catch(function () {});
+      sessionStorage.setItem('_iosComposerProbe4', '1');
+    } catch (e) {}
+  }, 4200);
+})();
+

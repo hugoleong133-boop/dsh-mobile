@@ -1310,14 +1310,37 @@ window.__DSHM_JS_V = 'rb-20261206-2';
         dockEl.appendChild(send);
       }
 
-      // 图一 麦克风 ↔ 图二 完全权限：对调
+      // 图一 麦克风 ↔ 图二 完全权限：用 flex order 对调（换 DOM 节点会打乱整行）
       var modes = root.querySelector('[class*="_modes"]');
       var mic = root.querySelector('button[aria-label*="语音输入"]') || root.querySelector('button[aria-label*="语音"]');
-      if (modes && mic && modes.parentNode === tools) {
-        var ph = document.createComment('dshm-swap');
-        modes.parentNode.insertBefore(ph, modes);
-        mic.parentNode.insertBefore(modes, mic);
-        ph.parentNode.replaceChild(mic, ph);
+      if (modes && mic && tools && !window.__dshmOrderSwapDone) {
+        try {
+          var items = [];
+          (function rec(el) {
+            for (var i = 0; i < el.children.length; i++) {
+              var c = el.children[i];
+              var cs = getComputedStyle(c);
+              if (cs.display === 'contents') rec(c);
+              else if (c.getBoundingClientRect().width > 0) items.push(c);
+            }
+          })(tools);
+          items.sort(function (a, b) {
+            var ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+            var ay = Math.round(ra.top / 6), by = Math.round(rb.top / 6);
+            return ay === by ? ra.left - rb.left : ay - by;
+          });
+          var iMic = -1, iMod = -1;
+          for (var k = 0; k < items.length; k++) {
+            if (items[k] === mic || items[k].contains(mic)) iMic = k;
+            if (items[k] === modes || items[k].contains(modes)) iMod = k;
+          }
+          if (iMic >= 0 && iMod >= 0 && iMic !== iMod) {
+            items.forEach(function (it, k) { it.style.order = String(k); });
+            items[iMic].style.order = String(iMod);
+            items[iMod].style.order = String(iMic);
+            window.__dshmOrderSwapDone = true;
+          }
+        } catch (e) {}
       }
     } catch (e) {}
   }

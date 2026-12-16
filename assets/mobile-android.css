@@ -267,3 +267,16 @@ html, body { max-width: 100vw; overflow-x: hidden; }
   .dsh-tts-auto-pill { order: 9 !important; }
   .xsdsh-clean-switch-wrap { order: 12 !important; }
 }
+
+
+/* android-hide-hook 2026-12-16 23:40: 隐藏 Hook 拦截；提问引导放到 Hook 原位；麦克风+自动朗读排第二排 */
+@media (max-width: 560px) {
+  .xsdsh-clean-switch-items { display: none !important; }
+
+  [data-dshm-qa='1']             { order: 3 !important; }
+  .xsdsh-rewind-wrap             { order: 4 !important; }
+  [class*='_9r0rkG_root']        { order: 5 !important; }
+  [class*='GRgSLq_modes']        { order: 6 !important; }
+  button[aria-label*='语音输入'] { order: 7 !important; }
+  .dsh-tts-auto-pill             { order: 8 !important; }
+}

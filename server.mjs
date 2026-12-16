@@ -580,6 +580,8 @@ const STATIC = new Map([
   ['/__m/mobile.js', { file: 'mobile.js', type: 'text/javascript; charset=utf-8' }],
   ['/__m/icon-180.png', { file: 'icon-180.png', type: 'image/png' }],
   ['/__m/icon-512.png', { file: 'icon-512.png', type: 'image/png' }],
+  ['/__m/mobile-android.css', { file: 'mobile-android.css', type: 'text/css; charset=utf-8' }],
+  ['/__m/mobile-android.js', { file: 'mobile-android.js', type: 'text/javascript; charset=utf-8' }],
 ]);
 
 function sendStatic(req, res, entry) {

@@ -92,3 +92,11 @@ html, body { max-width: 100vw; overflow-x: hidden; }
   [class*='_row'] { flex-wrap: wrap !important; }
   [class*='_card'] { max-width: 100%; }
 }
+
+/* 隐藏 Xsdsh-purge 的右下角悬浮胶囊（xsdsh-launch），会挡住输入区和发送键 */
+@media (max-width: 900px) {
+  .xsdsh-launch,
+  [data-testid="Xsdsh-purge-launch"] {
+    display: none !important;
+  }
+}

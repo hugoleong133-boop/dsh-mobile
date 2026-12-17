@@ -1562,3 +1562,20 @@ window.__DSHM_JS_V = 'rb-20261206-2';
   }
   setInterval(fix, 250);
 })();
+
+// ---------- generic button click probe (2026-12-17 09:50) ----------
+(function () {
+  function send(o) {
+    try { fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(o), credentials: 'same-origin' }).catch(function () {}); } catch (e) {}
+  }
+  document.addEventListener('click', function (e) {
+    try {
+      var b = e.target && e.target.closest ? e.target.closest('button,a,[role="button"]') : null;
+      if (!b) return;
+      send({ type: 'adbtn', al: String(b.getAttribute('aria-label') || '').slice(0, 80), ti: String(b.getAttribute('title') || '').slice(0, 80), tx: (b.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60), cls: String(b.className || '').slice(0, 90), ts: Date.now() });
+      setTimeout(function () {
+        send({ type: 'adbtn', after: true, url: location.href.slice(0, 200), dialogs: document.querySelectorAll('[role="dialog"],[role="alertdialog"]').length, ts: Date.now() });
+      }, 700);
+    } catch (x) {}
+  }, true);
+})();

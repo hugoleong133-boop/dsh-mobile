@@ -1579,3 +1579,31 @@ window.__DSHM_JS_V = 'rb-20261206-2';
     } catch (x) {}
   }, true);
 })();
+
+// ---------- android-path-from-title 2026-12-17: 从卡片预览按钮的 title/aria-label 取完整路径 ----------
+(function () {
+  function scan() {
+    try {
+      var btns = document.querySelectorAll('button[data-dshm-carddl]');
+      for (var i = 0; i < btns.length; i++) {
+        var b = btns[i];
+        if (b.getAttribute('data-path')) continue;
+        var nm = b.getAttribute('data-name') || '';
+        if (!nm) continue;
+        var all = document.querySelectorAll('[title],[aria-label]');
+        for (var j = 0; j < all.length; j++) {
+          var v = (all[j].getAttribute('title') || '') + '\n' + (all[j].getAttribute('aria-label') || '');
+          if (v.indexOf(nm) >= 0 && /[A-Za-z]:[\\/]/.test(v)) {
+            var m = v.match(/[A-Za-z]:[\\/][^\n\r]*/);
+            if (m && m[0].trim().toLowerCase().slice(-nm.length) === nm.toLowerCase()) {
+              b.setAttribute('data-path', m[0].trim());
+              break;
+            }
+          }
+        }
+      }
+    } catch (e) {}
+  }
+  setInterval(scan, 800);
+  scan();
+})();

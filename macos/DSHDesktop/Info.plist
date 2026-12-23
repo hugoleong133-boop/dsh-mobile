@@ -29,15 +29,15 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>local build</string>
 	<!-- 电脑上的 dsh-mobile 默认是明文 HTTP（局域网 IP 或 tailnet 的 ts.net 域名）。
-	     macOS 的 WKWebView 同样受 ATS 约束，WebContent 这一项必须单独给，
-	     否则网页里的请求会被拦下，表现为连不上或白屏。 -->
+	     iOS/macOS 10.12+ 的规则：只要同时出现 NSAllowsArbitraryLoadsInWebContent
+	     或 NSAllowsLocalNetworking，NSAllowsArbitraryLoads 就会被整体忽略。
+	     而 InWebContent 只管 WKWebView 页面里的请求，管不到 App 自己发的 URLSession
+	     （dshmDownload 原生下载）→ 会报 "App Transport Security policy requires
+	     the use of a secure connection"。所以这里只保留 NSAllowsArbitraryLoads
+	     一项（它对 WKWebView 也生效）。 -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
-		<true/>
-		<key>NSAllowsArbitraryLoadsInWebContent</key>
-		<true/>
-		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>

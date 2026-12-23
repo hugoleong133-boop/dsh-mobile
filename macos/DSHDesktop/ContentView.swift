@@ -986,8 +986,17 @@ struct WebContainer: NSViewRepresentable {
         let controller = config.userContentController
         controller.add(context.coordinator, name: "dshmSave")
         controller.add(context.coordinator, name: "dshmPing")
+        controller.add(context.coordinator, name: "dshmDownload")
         controller.addUserScript(WKUserScript(
             source: Self.bootstrapJS,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        ))
+        // 告诉页面：本 App 支持原生流式下载（URLSession 边下边写盘）。
+        // mobile.js 看到这个标志就改用 dshmDownload 通道，不再走 JS fetch→base64→postMessage 那条路
+        // （那条路 30MB 的文件要走 base64 两次，要等十几秒）。
+        controller.addUserScript(WKUserScript(
+            source: "window.__DSHM_NATIVE_DL__=true;",
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true
         ))
@@ -1001,6 +1010,7 @@ struct WebContainer: NSViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
+        context.coordinator.activeWebView = view
         view.allowsBackForwardNavigationGestures = false
         // 注意：这里不能关掉 drawsBackground。
         // 关掉之后 WebKit 的 backdrop-filter（毛玻璃）会失效，
@@ -1021,14 +1031,19 @@ struct WebContainer: NSViewRepresentable {
         coordinator.stopPinging()
         view.configuration.userContentController.removeScriptMessageHandler(forName: "dshmSave")
         view.configuration.userContentController.removeScriptMessageHandler(forName: "dshmPing")
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "dshmDownload")
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler,
+                             URLSessionDownloadDelegate, WKDownloadDelegate {
         private let parent: WebContainer
         private var loadedKey = ""
         /// 本次加载页面的 host，用于媒体采集授权白名单（换页要跟着换）。
         private var trustedHost = ""
         private var pingTimer: Timer?
+        weak var activeWebView: WKWebView?
+        /// WKDownload 的目标路径（按下载对象记）
+        private var downloadDest: [ObjectIdentifier: URL] = [:]
 
         init(_ parent: WebContainer) {
             self.parent = parent
@@ -1248,6 +1263,19 @@ struct WebContainer: NSViewRepresentable {
                 return
             }
 
+            if message.name == "dshmDownload" {
+                // 原生流式下载：JS 把 URL 发过来，App 用 URLSession 边下边写盘，下完弹「存储为」。
+                // 大文件不再经过 JS fetch → base64 → postMessage 那条慢路。
+                if let body = message.body as? [String: Any],
+                   let us = body["url"] as? String,
+                   let u = URL(string: us) {
+                    let task = dlSession.downloadTask(with: u)
+                    task.taskDescription = (body["name"] as? String) ?? ""
+                    task.resume()
+                }
+                return
+            }
+
             guard message.name == "dshmSave",
                   let body = message.body as? [String: Any],
                   let data = body["data"] as? String else { return }
@@ -1269,6 +1297,156 @@ struct WebContainer: NSViewRepresentable {
             } else {
                 handler(panel.runModal())
             }
+        }
+
+        // MARK: 原生流式下载（dshmDownload 通道）
+
+        private lazy var dlSession: URLSession = {
+            let cfg = URLSessionConfiguration.default
+            cfg.timeoutIntervalForRequest = 3600
+            cfg.timeoutIntervalForResource = 86400
+            return URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
+        }()
+
+        private func presentSavePanel(for file: URL, suggestedName: String) {
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = suggestedName
+            panel.canCreateDirectories = true
+            if let dl = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first {
+                panel.directoryURL = dl
+            }
+            let handler: (NSApplication.ModalResponse) -> Void = { response in
+                guard response == .OK, let dest = panel.url else { return }
+                try? FileManager.default.removeItem(at: dest)
+                try? FileManager.default.copyItem(at: file, to: dest)
+            }
+            if let win = NSApp.keyWindow {
+                panel.beginSheetModal(for: win, completionHandler: handler)
+            } else {
+                handler(panel.runModal())
+            }
+        }
+
+        private func showDownloadError(_ msg: String) {
+            let alert = NSAlert()
+            alert.messageText = "下载失败"
+            alert.informativeText = msg
+            alert.addButton(withTitle: "好")
+            if let win = NSApp.keyWindow {
+                alert.beginSheetModal(for: win)
+            } else {
+                alert.runModal()
+            }
+        }
+
+        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                        didFinishDownloadingTo location: URL) {
+            let desc = downloadTask.taskDescription ?? ""
+            let raw = desc.isEmpty ? (downloadTask.response?.suggestedFilename ?? "download") : desc
+            let safe = raw.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "\\", with: "_")
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dshm-dl", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let dest = dir.appendingPathComponent(safe)
+            try? FileManager.default.removeItem(at: dest)
+            do { try FileManager.default.moveItem(at: location, to: dest) }
+            catch { DispatchQueue.main.async { self.showDownloadError(error.localizedDescription) }; return }
+            DispatchQueue.main.async {
+                self.activeWebView?.evaluateJavaScript("window.__dshmDlDone && window.__dshmDlDone();", completionHandler: nil)
+                self.presentSavePanel(for: dest, suggestedName: safe)
+            }
+        }
+
+        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                        didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+                        totalBytesExpectedToWrite: Int64) {
+            guard totalBytesExpectedToWrite > 0 else { return }
+            let p = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
+            DispatchQueue.main.async {
+                self.activeWebView?.evaluateJavaScript("window.__dshmDlProgress && window.__dshmDlProgress(\(p));", completionHandler: nil)
+            }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            if let e = error, (e as NSError).code != NSURLErrorCancelled {
+                DispatchQueue.main.async {
+                    self.activeWebView?.evaluateJavaScript("window.__dshmDlDone && window.__dshmDlDone(true);", completionHandler: nil)
+                    self.showDownloadError(e.localizedDescription)
+                }
+            }
+        }
+
+        func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+                  let trust = challenge.protectionSpace.serverTrust,
+                  Self.allowsSelfSigned(challenge.protectionSpace.host) else {
+                completionHandler(.performDefaultHandling, nil)
+                return
+            }
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        }
+
+        // 链接直接点（例如 /api/file 的附件）→ 交给 WKDownload，别再当网页导航加载
+        func webView(_ webView: WKWebView,
+                     decidePolicyFor navigationResponse: WKNavigationResponse,
+                     decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+            let resp = navigationResponse.response
+            var isAttachment = false
+            if let http = resp as? HTTPURLResponse {
+                let cd = (http.value(forHTTPHeaderField: "Content-Disposition") ?? "").lowercased()
+                if cd.contains("attachment") { isAttachment = true }
+            }
+            let urlStr = resp.url?.absoluteString ?? ""
+            let isFileApi = urlStr.contains("/api/file")
+            if !navigationResponse.canShowMIMEType || isAttachment || isFileApi {
+                decisionHandler(.download)
+                return
+            }
+            decisionHandler(.allow)
+        }
+
+        func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+            download.delegate = self
+        }
+
+        func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+            download.delegate = self
+        }
+
+        func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
+                      suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+            let fm = FileManager.default
+            let dir = fm.temporaryDirectory.appendingPathComponent("dshm-downloads", isDirectory: true)
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            var name = suggestedFilename.isEmpty ? "download.bin" : suggestedFilename
+            name = name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "\\", with: "_")
+            let dest = dir.appendingPathComponent(name)
+            try? fm.removeItem(at: dest)
+            downloadDest[ObjectIdentifier(download)] = dest
+            completionHandler(dest)
+        }
+
+        func downloadDidFinish(_ download: WKDownload) {
+            let key = ObjectIdentifier(download)
+            guard let url = downloadDest[key] else { return }
+            downloadDest.removeValue(forKey: key)
+            presentSavePanel(for: url, suggestedName: url.lastPathComponent)
+        }
+
+        func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+            downloadDest.removeValue(forKey: ObjectIdentifier(download))
+            showDownloadError(error.localizedDescription)
+        }
+
+        func download(_ download: WKDownload, didReceive challenge: URLAuthenticationChallenge,
+                      completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+                  let trust = challenge.protectionSpace.serverTrust,
+                  Self.allowsSelfSigned(challenge.protectionSpace.host) else {
+                completionHandler(.performDefaultHandling, nil)
+                return
+            }
+            completionHandler(.useCredential, URLCredential(trust: trust))
         }
 
         // MARK: 原生对话框

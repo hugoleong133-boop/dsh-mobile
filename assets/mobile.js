@@ -1484,3 +1484,33 @@ window.__DSHM_JS_V = 'rb-20261206-2';
     } catch (e) {}
   }, 4200);
 })();
+
+// ---------- path-from-title 2026-12-23: 从卡片预览按钮的 title/aria-label 取完整路径 ----------
+// 卡片里那个 K5rwea_cardPreview 按钮的 title 就是 "D:\Data\天機系統-iOS.ipa"。
+// 有它就能直接拼 /api/file?path=...；没有就得等 /__m/find 扫盘（deadline 1.5s，实测约 2 秒）。
+(function () {
+  function scan() {
+    try {
+      var btns = document.querySelectorAll('button[data-dshm-carddl]');
+      for (var i = 0; i < btns.length; i++) {
+        var b = btns[i];
+        if (b.getAttribute('data-path')) continue;
+        var nm = b.getAttribute('data-name') || '';
+        if (!nm) continue;
+        var all = document.querySelectorAll('[title],[aria-label]');
+        for (var j = 0; j < all.length; j++) {
+          var v = (all[j].getAttribute('title') || '') + '\n' + (all[j].getAttribute('aria-label') || '');
+          if (v.indexOf(nm) >= 0 && /[A-Za-z]:[\\/]/.test(v)) {
+            var m = v.match(/[A-Za-z]:[\\/][^\n\r]*/);
+            if (m && m[0].trim().toLowerCase().slice(-nm.length) === nm.toLowerCase()) {
+              b.setAttribute('data-path', m[0].trim());
+              break;
+            }
+          }
+        }
+      }
+    } catch (e) {}
+  }
+  setInterval(scan, 800);
+  scan();
+})();

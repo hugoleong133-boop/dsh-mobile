@@ -987,6 +987,7 @@ struct WebContainer: NSViewRepresentable {
         controller.add(context.coordinator, name: "dshmSave")
         controller.add(context.coordinator, name: "dshmPing")
         controller.add(context.coordinator, name: "dshmDownload")
+        controller.add(context.coordinator, name: "dshmScreenshot")
         controller.addUserScript(WKUserScript(
             source: Self.bootstrapJS,
             injectionTime: .atDocumentStart,
@@ -1032,6 +1033,7 @@ struct WebContainer: NSViewRepresentable {
         view.configuration.userContentController.removeScriptMessageHandler(forName: "dshmSave")
         view.configuration.userContentController.removeScriptMessageHandler(forName: "dshmPing")
         view.configuration.userContentController.removeScriptMessageHandler(forName: "dshmDownload")
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "dshmScreenshot")
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler,
@@ -1276,6 +1278,12 @@ struct WebContainer: NSViewRepresentable {
                 return
             }
 
+            if message.name == "dshmScreenshot" {
+                let shift = (message.body as? [String: Any])?["shift"] as? Bool ?? false
+                runScreenshot(fullScreen: shift)
+                return
+            }
+
             guard message.name == "dshmSave",
                   let body = message.body as? [String: Any],
                   let data = body["data"] as? String else { return }
@@ -1336,6 +1344,33 @@ struct WebContainer: NSViewRepresentable {
                 alert.beginSheetModal(for: win)
             } else {
                 alert.runModal()
+            }
+        }
+
+        // MARK: Mac 原生截图（dshmScreenshot 通道）
+
+        /// dsh-screenshot 插件默认 POST 给 DSH Host（Windows）冻结桌面做框选——Mac 上点会变成 Windows 弹框选。
+        /// 这里截住点击，改调 macOS 自带的 screencapture：-i = 交互框选（Esc 取消），shift 时整屏。
+        private func runScreenshot(fullScreen: Bool) {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dshm-shot", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let name = "screenshot-\(Int(Date().timeIntervalSince1970)).png"
+            let out = dir.appendingPathComponent(name)
+            try? FileManager.default.removeItem(at: out)
+
+            DispatchQueue.global(qos: .userInitiated).async {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                p.arguments = fullScreen ? ["-x", "-t", "png", out.path] : ["-i", "-x", "-t", "png", out.path]
+                do { try p.run() } catch { return }
+                p.waitUntilExit()
+                guard p.terminationStatus == 0, let data = try? Data(contentsOf: out), !data.isEmpty else { return }
+                let b64 = data.base64EncodedString()
+                DispatchQueue.main.async {
+                    self.activeWebView?.evaluateJavaScript(
+                        "window.__dshmShotDeliver && window.__dshmShotDeliver(\"\(b64)\", \"\(name)\");",
+                        completionHandler: nil)
+                }
             }
         }
 

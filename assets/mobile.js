@@ -1514,3 +1514,39 @@ window.__DSHM_JS_V = 'rb-20261206-2';
   setInterval(scan, 800);
   scan();
 })();
+
+// ---------- mac-screenshot 2026-12-23: Mac App 里点「截图」用 macOS 自带截图 ----------
+// dsh-screenshot 插件默认 POST /dsh-screenshot/region，让 DSH Host（Windows 那台）冻结桌面开框选。
+// Mac App 有原生通道 dshmScreenshot 时，截住这次点击，改成 macOS 的 screencapture -i。
+(function () {
+  var H = window.webkit && window.webkit.messageHandlers;
+  window.__dshmShotDeliver = function (b64, name) {
+    try {
+      var bin = atob(b64);
+      var arr = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      var blob = new Blob([arr], { type: 'image/png' });
+      var file = new File([blob], name || 'screenshot.png', { type: 'image/png' });
+      var transfer = new DataTransfer();
+      transfer.items.add(file);
+      var ev = null;
+      try { ev = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }); } catch (e) { ev = null; }
+      if (ev === null || ev.dataTransfer !== transfer) {
+        ev = new Event('drop', { bubbles: true, cancelable: true });
+        Object.defineProperty(ev, 'dataTransfer', { value: transfer, configurable: true });
+      }
+      var card = document.querySelector('[data-composer-card]');
+      var target = card instanceof Element ? card : document.body;
+      target.dispatchEvent(ev);
+    } catch (e) { try { alert('截图失败: ' + e); } catch (x) {} }
+  };
+  if (!(H && H.dshmScreenshot)) return;
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var b = t.closest('.dsh-shot-button');
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    try { H.dshmScreenshot.postMessage({ shift: !!e.shiftKey }); } catch (x) {}
+  }, true);
+})();

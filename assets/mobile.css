@@ -258,3 +258,10 @@ html[data-dshm-keyboard] #root {
   [class*='_tools'] [class*='_primary'] { order: 8 !important; margin-left: auto !important; position: static !important; top: auto !important; }
   .wcu-composer { order: 9 !important; }
 }
+
+/* dshm-composer-compact-v4 2026-12-25: 语言/aria 变化后按 data 属性固定；发送独占第二行最右 */
+@media (max-width: 560px) {
+  [data-dshm-mic='1'] { order: 5 !important; }
+  [data-dshm-break] { order: 7.5 !important; flex-basis: 100% !important; width: 0 !important; height: 0 !important; pointer-events: none !important; }
+  [class*='_tools'] [class*='_primary'] { order: 8 !important; margin-left: auto !important; position: static !important; top: auto !important; }
+}

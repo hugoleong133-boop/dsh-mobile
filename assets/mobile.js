@@ -1550,3 +1550,96 @@ window.__DSHM_JS_V = 'rb-20261206-2';
     try { H.dshmScreenshot.postMessage({ shift: !!e.shiftKey }); } catch (x) {}
   }, true);
 })();
+
+// ---------- iOS composer 重排后全树探针 v5（含 aria） ----------
+(function () {
+  if (sessionStorage.getItem('_iosComposerProbe10')) return;
+  setTimeout(function () {
+    try {
+      var ta = document.querySelector('[contenteditable="true"]');
+      if (!ta) return;
+      var root = ta;
+      for (var i = 0; i < 8 && root; i++) { if (String(root.className || '').indexOf('GRgSLq_root') >= 0) break; root = root.parentElement; }
+      if (!root) return;
+      var out = []; var seen = 0;
+      function walk(el, d) {
+        if (seen > 140 || d > 7) return;
+        seen++;
+        var r = el.getBoundingClientRect();
+        out.push({ d: d, tag: el.tagName, c: String(el.className || '').slice(0, 70), a: (el.getAttribute && (el.getAttribute('aria-label') || '')) || '', t: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 18), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) });
+        for (var j = 0; j < el.children.length; j++) walk(el.children[j], d + 1);
+      }
+      walk(root, 0);
+      fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'iosprobe', v1: 10, vw: innerWidth, vh: innerHeight, items: out }),
+        credentials: 'same-origin' }).catch(function () {});
+      sessionStorage.setItem('_iosComposerProbe10', '1');
+    } catch (e) {}
+  }, 4200);
+})();
+
+// ---------- path-from-title 2026-12-23: 从卡片预览按钮的 title/aria-label 取完整路径 ----------
+// 卡片里那个 K5rwea_cardPreview 按钮的 title 就是 "D:\Data\天機系統-iOS.ipa"。
+// 有它就能直接拼 /api/file?path=...；没有就得等 /__m/find 扫盘（deadline 1.5s，实测约 2 秒）。
+(function () {
+  function scan() {
+    try {
+      var btns = document.querySelectorAll('button[data-dshm-carddl]');
+      for (var i = 0; i < btns.length; i++) {
+        var b = btns[i];
+        if (b.getAttribute('data-path')) continue;
+        var nm = b.getAttribute('data-name') || '';
+        if (!nm) continue;
+        var all = document.querySelectorAll('[title],[aria-label]');
+        for (var j = 0; j < all.length; j++) {
+          var v = (all[j].getAttribute('title') || '') + '\n' + (all[j].getAttribute('aria-label') || '');
+          if (v.indexOf(nm) >= 0 && /[A-Za-z]:[\\/]/.test(v)) {
+            var m = v.match(/[A-Za-z]:[\\/][^\n\r]*/);
+            if (m && m[0].trim().toLowerCase().slice(-nm.length) === nm.toLowerCase()) {
+              b.setAttribute('data-path', m[0].trim());
+              break;
+            }
+          }
+        }
+      }
+    } catch (e) {}
+  }
+  setInterval(scan, 800);
+  scan();
+})();
+
+// ---------- mac-screenshot 2026-12-23: Mac App 里点「截图」用 macOS 自带截图 ----------
+// dsh-screenshot 插件默认 POST /dsh-screenshot/region，让 DSH Host（Windows 那台）冻结桌面开框选。
+// Mac App 有原生通道 dshmScreenshot 时，截住这次点击，改成 macOS 的 screencapture -i。
+(function () {
+  var H = window.webkit && window.webkit.messageHandlers;
+  window.__dshmShotDeliver = function (b64, name) {
+    try {
+      var bin = atob(b64);
+      var arr = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      var blob = new Blob([arr], { type: 'image/png' });
+      var file = new File([blob], name || 'screenshot.png', { type: 'image/png' });
+      var transfer = new DataTransfer();
+      transfer.items.add(file);
+      var ev = null;
+      try { ev = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }); } catch (e) { ev = null; }
+      if (ev === null || ev.dataTransfer !== transfer) {
+        ev = new Event('drop', { bubbles: true, cancelable: true });
+        Object.defineProperty(ev, 'dataTransfer', { value: transfer, configurable: true });
+      }
+      var card = document.querySelector('[data-composer-card]');
+      var target = card instanceof Element ? card : document.body;
+      target.dispatchEvent(ev);
+    } catch (e) { try { alert('截图失败: ' + e); } catch (x) {} }
+  };
+  if (!(H && H.dshmScreenshot)) return;
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var b = t.closest('.dsh-shot-button');
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    try { H.dshmScreenshot.postMessage({ shift: !!e.shiftKey }); } catch (x) {}
+  }, true);
+})();

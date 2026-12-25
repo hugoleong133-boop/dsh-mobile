@@ -226,3 +226,18 @@ html[data-dshm-keyboard] #root {
   .dsh-tts-auto-pill { order: 9 !important; }
   [class*='_9r0rkG_root'] { order: 10 !important; }
 }
+
+/* dshm-composer-fixed-order-v2 2026-12-25: DSH 更新后按新 DOM 重新固定 composer 顺序 */
+@media (max-width: 560px) {
+  [class*='GRgSLq_tools'] [class*='_add'] { order: 0 !important; }
+  .dsh-shot-root { order: 1 !important; }
+  .dsh-photo-root { order: 2 !important; }
+  [data-dshm-qa='1'] { order: 3 !important; }
+  [class*='GRgSLq_modes'] { order: 4 !important; }
+  button[aria-label*='录音'] { order: 5 !important; }
+  button[aria-label*='语音'] { order: 5 !important; }
+  .dsh-tts-auto-pill { order: 6 !important; }
+  [class*='_tools'] [class*='_9r0rkG_root'] { order: 7 !important; max-width: 46px !important; overflow: hidden !important; }
+  [class*='_tools'] [class*='_primary'] { order: 8 !important; position: static !important; top: auto !important; }
+  .wcu-composer { order: 9 !important; }
+}

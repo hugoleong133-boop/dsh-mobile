@@ -1310,18 +1310,18 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       var send = root.querySelector('[class*="_primary"]');
       var std = root.querySelector('[class*="_standardControls"]');
       var modes = root.querySelector('[class*="_modes"]');
-      var mic = root.querySelector('button[aria-label*="语音输入"]') || root.querySelector('button[aria-label*="语音"]');
+      var mic = root.querySelector('button[aria-label*="语音输入"]') || root.querySelector('button[aria-label*="语音"]') || root.querySelector('button[aria-label*="录音"]');
       var model = root.querySelector('[class*="_9r0rkG_root"]');
       var tts = root.querySelector('.dsh-tts-auto-pill');
       var addBtn = root.querySelector('[class*="_add"]');
       var shot = root.querySelector('.dsh-shot-root');
       var photo = root.querySelector('.dsh-photo-root');
 
-      // 模型列表 → 麦克风前面
-      if (model && mic && model.parentNode !== mic.parentNode) { try { mic.parentNode.insertBefore(model, mic); } catch (e) {} }
-      // 发送 → 原来模型列表的位置（standardControls）
-      if (std && send && send.parentNode !== std) { try { std.appendChild(send); } catch (e) {} }
-      if (send) { try { send.style.position = 'relative'; send.style.top = '-30px'; } catch (e) {} }
+      // 2026-12-25 DSH 更新后：mic/model/send 全部搬进 tools，用 CSS order 固定行2
+      if (mic && mic.parentNode !== tools) { try { tools.appendChild(mic); } catch (e) {} }
+      if (model && model.parentNode !== tools) { try { tools.appendChild(model); } catch (e) {} }
+      if (send && send.parentNode !== tools) { try { tools.appendChild(send); } catch (e) {} }
+      if (send) { try { send.style.position = ''; send.style.top = ''; } catch (e) {} }
       var _tr = root.querySelector('[class*="_trailing"]');
       if (_tr) { try { _tr.style.marginBottom = '-20px'; } catch (e) {} }
       // 上下文 → 回 dock 原位

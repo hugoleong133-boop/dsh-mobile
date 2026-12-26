@@ -1256,7 +1256,11 @@ function handle(req, res) {
         upRes.on('data', (c) => chunks.push(c));
         upRes.on('end', () => {
           try { unlinkSync(part); } catch {}
-          const body = Buffer.concat(chunks);
+          let body = Buffer.concat(chunks);
+          const enc = String(upRes.headers['content-encoding'] || '').toLowerCase();
+          if (enc.includes('gzip')) { try { body = zlib.gunzipSync(body); } catch {} }
+          else if (enc.includes('br')) { try { body = zlib.brotliDecompressSync(body); } catch {} }
+          else if (enc.includes('deflate')) { try { body = zlib.inflateSync(body); } catch {} }
           const h = { ...upRes.headers };
           delete h['content-encoding'];
           delete h['transfer-encoding'];

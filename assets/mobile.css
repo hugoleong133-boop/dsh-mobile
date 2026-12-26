@@ -321,3 +321,10 @@ html[data-dshm-keyboard] #root {
   [class*='_9r0rkG_root'] { max-width: 34px !important; overflow: hidden !important; flex-shrink: 0 !important; }
   [class*='_9r0rkG_trigger'] { padding: 0 2px !important; gap: 2px !important; max-width: 34px !important; overflow: hidden !important; }
 }
+
+/* dshm-model-icon-inline 2026-12-26: 模型按钮图标+箭头同一行（不换行），宽度够放 16+2+14+padding */
+@media (max-width: 560px) {
+  [class*='_9r0rkG_root'] { max-width: 38px !important; overflow: hidden !important; }
+  [class*='_9r0rkG_trigger'] { max-width: 38px !important; flex-wrap: nowrap !important; padding: 0 2px !important; gap: 2px !important; overflow: hidden !important; align-items: center !important; }
+  [class*='_9r0rkG_chevron'] { flex: none !important; }
+}

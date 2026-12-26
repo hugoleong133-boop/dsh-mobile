@@ -311,3 +311,13 @@ html[data-dshm-keyboard] #root {
   [class*='_primary'] { order: 9 !important; margin-left: auto !important; position: static !important; top: auto !important; flex-shrink: 0 !important; }
   .wcu-composer { order: 10 !important; }
 }
+
+/* dshm-model-icon-force 2026-12-26: 强制模型按钮走紧凑图标态（不依赖 row[data-model-compact]） */
+@media (max-width: 560px) {
+  [class*='GRgSLq_row'] {
+    --dsh-composer-model-text-display: none !important;
+    --dsh-composer-model-icon-display: block !important;
+  }
+  [class*='_9r0rkG_root'] { max-width: 34px !important; overflow: hidden !important; flex-shrink: 0 !important; }
+  [class*='_9r0rkG_trigger'] { padding: 0 2px !important; gap: 2px !important; max-width: 34px !important; overflow: hidden !important; }
+}

@@ -1208,7 +1208,12 @@ function handle(req, res) {
     const sid = String(url.searchParams.get('sid') || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 48);
     const idx = Number(url.searchParams.get('i') || 0);
     const total = Number(url.searchParams.get('total') || 0);
-    const target = String(url.searchParams.get('target') || '');
+    const targetRaw = String(url.searchParams.get('target') || '');
+    let target = targetRaw;
+    try {
+      const tu = new URL(targetRaw, 'http://dsh.local');
+      target = tu.pathname + tu.search;
+    } catch {}
     const ctype = String(url.searchParams.get('ctype') || 'application/octet-stream');
     const done = url.searchParams.get('done') === '1';
     if (!sid || !Number.isFinite(idx) || idx < 0 || !target.startsWith('/api/session/uploadFileBinary')) {

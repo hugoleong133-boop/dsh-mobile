@@ -1999,6 +1999,7 @@ window.__DSHM_JS_V = 'rb-20261206-2';
   function chunkUpload(url, init) {
     var body = init && init.body;
     if (!(body instanceof Blob) || body.size <= CHUNK) return fetch(url, init);
+    if (String(url).charAt(0) !== '/') url = '/' + url;
     var sid = Math.random().toString(36).slice(2) + Date.now().toString(36);
     var total = Math.ceil(body.size / CHUNK);
     var headers = (init && init.headers) || {};

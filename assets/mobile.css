@@ -265,3 +265,21 @@ html[data-dshm-keyboard] #root {
   [data-dshm-break] { order: 7.5 !important; flex-basis: 100% !important; width: 0 !important; height: 0 !important; pointer-events: none !important; }
   [class*='_tools'] [class*='_primary'] { order: 8 !important; margin-left: auto !important; position: static !important; top: auto !important; }
 }
+
+/* dshm-composer-compact-v5 2026-12-26: 防抖动——行内项目不收缩；麦克风固定 32px（录音/生成态不再变大挤爆行） */
+@media (max-width: 560px) {
+  [class*='GRgSLq_tools'] [class*='_add'],
+  .dsh-shot-root, .dsh-photo-root,
+  [data-dshm-qa='1'],
+  [class*='GRgSLq_modes'],
+  [data-dshm-mic='1'],
+  .dsh-tts-auto-pill,
+  [class*='_tools'] [class*='_9r0rkG_root'],
+  [class*='_tools'] [class*='_primary'] { flex-shrink: 0 !important; }
+  [data-dshm-mic='1'] {
+    width: 32px !important; height: 32px !important;
+    min-width: 32px !important; max-width: 32px !important;
+    min-height: 32px !important; max-height: 32px !important;
+    flex: 0 0 32px !important; padding: 0 !important; overflow: hidden !important;
+  }
+}

@@ -1372,8 +1372,19 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       }
     } catch (e) {}
   }
-  setInterval(apply, 1200);
-  setTimeout(apply, 800);
+  // 立刻响应 React 重渲染（生成中/录音中结构会变），不必等 1.2s 轮询
+  try {
+    if (!window.__dshmComposerMO) {
+      var _mo = new MutationObserver(function () {
+        if (_mo._t) clearTimeout(_mo._t);
+        _mo._t = setTimeout(apply, 80);
+      });
+      _mo.observe(document.body, { childList: true, subtree: true });
+      window.__dshmComposerMO = _mo;
+    }
+  } catch (e) {}
+  setInterval(apply, 400);
+  setTimeout(apply, 300);
 })();
 
 // ---------- iOS composer 重排后位置探针 v3 ----------

@@ -927,19 +927,37 @@ window.__DSHM_JS_V = 'rb-20261206-2';
   // 之后播放 TTS 就会「炸音」。
   // 这里包装 getUserMedia，在音轨 ended 或被 stop() 时通知原生。
   (() => {
-    const post = () => {
+    // 2026-12-26：连续两次录音之间不要立刻把 AVAudioSession 切回 playback。
+    // 第一次 stop() 立刻 post dshmMicEnd → 原生 applyPlayback() 把会话切 .playback；
+    // 紧接着第二次 getUserMedia 时 WKUIDelegate 往往不再回调 beginRecording()，
+    // 会话停在 .playback → 第二次录到静音 → 「未识别到语音」。
+    // 改成延迟 12 秒再 post；这 12 秒内又有新的 getUserMedia 就取消这次切换。
+    let endTimer = 0;
+    const postNow = () => {
+      endTimer = 0;
       try {
         if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.dshmMicEnd) {
           window.webkit.messageHandlers.dshmMicEnd.postMessage(1);
         }
       } catch (e) { /* 非 App 环境忽略 */ }
     };
+    const post = () => {
+      try {
+        if (endTimer) clearTimeout(endTimer);
+        endTimer = setTimeout(postNow, 12000);
+      } catch (e) { postNow(); }
+    };
+    const cancelEnd = () => {
+      try { if (endTimer) { clearTimeout(endTimer); endTimer = 0; } } catch (e) {}
+    };
 
     const md = navigator.mediaDevices;
     if (md && typeof md.getUserMedia === 'function') {
       const orig = md.getUserMedia.bind(md);
       md.getUserMedia = function (constraints) {
+        cancelEnd();
         return orig(constraints).then((stream) => {
+          cancelEnd();
           try {
             stream.getTracks().forEach((track) => {
               track.addEventListener('ended', post);
@@ -1968,3 +1986,128 @@ window.__DSHM_JS_V = 'rb-20261206-2';
     try { H.dshmScreenshot.postMessage({ shift: !!e.shiftKey }); } catch (x) {}
   }, true);
 })();
+
+// ---------- dshm-upload-chunk: Funnel 单请求体 ~256KB 上限 → 分片上传（2026-12-27） ----------
+(function () {
+  var CHUNK = 180 * 1024;
+  function report(msg) {
+    try {
+      fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'upload', msg: String(msg) }), credentials: 'same-origin' }).catch(function () {});
+    } catch (e) {}
+  }
+  function chunkUpload(url, init) {
+    var body = init && init.body;
+    if (!(body instanceof Blob) || body.size <= CHUNK) return fetch(url, init);
+    var sid = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    var total = Math.ceil(body.size / CHUNK);
+    var headers = (init && init.headers) || {};
+    var ctype = headers['content-type'] || headers['Content-Type'] || 'application/octet-stream';
+    report('start size=' + body.size + ' chunks=' + total + ' target=' + String(url).slice(0, 60));
+    return (async function () {
+      for (var i = 0; i < total; i++) {
+        var slice = body.slice(i * CHUNK, Math.min(body.size, (i + 1) * CHUNK));
+        var q = '/__m/upload?sid=' + sid + '&i=' + i + '&total=' + total
+          + '&target=' + encodeURIComponent(url) + '&ctype=' + encodeURIComponent(ctype)
+          + (i === total - 1 ? '&done=1' : '');
+        var r = await fetch(q, { method: 'POST', body: slice, credentials: 'include',
+          headers: { 'content-type': 'application/octet-stream' } });
+        if (!r.ok) { report('fail chunk ' + i + ' HTTP ' + r.status); throw new Error('chunk upload failed HTTP ' + r.status); }
+        if (i === total - 1) {
+          var text = await r.text();
+          report('done status=' + r.status + ' len=' + text.length);
+          return new Response(text, { status: r.status, headers: { 'content-type': 'application/json' } });
+        }
+      }
+    })();
+  }
+  try {
+    if (!window.__DSH_FILE_UPLOAD__) {
+      window.__DSH_FILE_UPLOAD__ = {
+        fetch: function (url, init) {
+          try { return chunkUpload(url, init); } catch (e) { return fetch(url, init); }
+        }
+      };
+    }
+  } catch (e) {}
+
+  // Worker fallback：插件若已选择 workerTransport（在 Worker 里用 XMLHttpRequest 发 uploadFileBinary），
+  // 则包一层 Worker 注入分片 XHR shim。
+  function __dshmWorkerPreamble() {
+    var CHUNK = 180 * 1024;
+    function Ctor() {
+      this.upload = {};
+      this._h = {};
+      this.status = 0;
+      this.responseText = '';
+    }
+    Ctor.prototype.open = function (m, u) { this._m = m; this._u = u; };
+    Ctor.prototype.setRequestHeader = function (k, v) { this._h[k] = v; };
+    Ctor.prototype.abort = function () {};
+    Ctor.prototype.send = function (body) {
+      var x = this;
+      (async function () {
+        try {
+          if (!(body instanceof Blob) || body.size <= CHUNK) {
+            var r = await fetch(x._u, { method: x._m, headers: x._h, body: body, credentials: 'include' });
+            x.status = r.status;
+            x.responseText = await r.text();
+            if (x.upload && x.upload.onprogress) x.upload.onprogress({ lengthComputable: true, loaded: body.size, total: body.size });
+            if (x.onload) x.onload();
+            return;
+          }
+          var sid = Math.random().toString(36).slice(2) + Date.now().toString(36);
+          var total = Math.ceil(body.size / CHUNK);
+          var ctype = x._h['content-type'] || x._h['Content-Type'] || 'application/octet-stream';
+          var last = null;
+          for (var i = 0; i < total; i++) {
+            var slice = body.slice(i * CHUNK, Math.min(body.size, (i + 1) * CHUNK));
+            var q = '/__m/upload?sid=' + sid + '&i=' + i + '&total=' + total
+              + '&target=' + encodeURIComponent(x._u) + '&ctype=' + encodeURIComponent(ctype)
+              + (i === total - 1 ? '&done=1' : '');
+            var rr = await fetch(q, { method: 'POST', body: slice, credentials: 'include',
+              headers: { 'content-type': 'application/octet-stream' } });
+            if (!rr.ok) throw new Error('chunk HTTP ' + rr.status);
+            if (i === total - 1) last = rr;
+            if (x.upload && x.upload.onprogress) x.upload.onprogress({ lengthComputable: true, loaded: Math.min(body.size, (i + 1) * CHUNK), total: body.size });
+          }
+          x.status = last.status;
+          x.responseText = await last.text();
+          if (x.onload) x.onload();
+        } catch (e) {
+          if (x.onerror) x.onerror();
+        }
+      })();
+    };
+    self.__dshmXHR = Ctor;
+  }
+  try {
+    var OW = window.Worker;
+    if (OW && !window.__dshmWorkerWrap) {
+      window.__dshmWorkerWrap = 1;
+      var WrappedWorker = function (url, opts) {
+        try {
+          if (opts && opts.name === 'dsh-file-upload' && typeof url === 'string' && url.indexOf('blob:') === 0) {
+            var x = new XMLHttpRequest();
+            x.open('GET', url, false);
+            x.send();
+            var src = x.responseText || '';
+            if (src.indexOf('uploadFileBinary') >= 0) {
+              src = src.replace(/new XMLHttpRequest/g, 'new (self.__dshmXHR||XMLHttpRequest)');
+              var pre = '(' + __dshmWorkerPreamble.toString() + ')();\n';
+              var b = new Blob([pre + src], { type: 'text/javascript' });
+              var u2 = URL.createObjectURL(b);
+              var w = new OW(u2, opts);
+              setTimeout(function () { try { URL.revokeObjectURL(u2); } catch (e) {} }, 5000);
+              return w;
+            }
+          }
+        } catch (e) {}
+        return new OW(url, opts);
+      };
+      WrappedWorker.prototype = OW.prototype;
+      window.Worker = WrappedWorker;
+    }
+  } catch (e) {}
+})();
+

@@ -23,7 +23,7 @@ import { execFileSync, execFile } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { readFileSync, existsSync, writeFileSync, mkdirSync, appendFileSync, statSync, renameSync, readdirSync, createReadStream } from 'node:fs';
+import { readFileSync, existsSync, writeFileSync, mkdirSync, appendFileSync, statSync, renameSync, readdirSync, createReadStream, createWriteStream, unlinkSync } from 'node:fs';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
@@ -742,9 +742,24 @@ function handleProxy(req, res, attempt = 1) {
   const upstream = http.request(options, (upRes) => {
     const type = String(upRes.headers['content-type'] || '');
     const isHtml = type.includes('text/html');
+    const upStatus = upRes.statusCode || 502;
 
     if (!isHtml) {
-      res.writeHead(upRes.statusCode || 502, upRes.headers);
+      // 诊断：把 /api 的非 2xx 响应记到 proxy.log（含前 600 字节 body）
+      if (upStatus >= 400 && typeof req.url === 'string' && req.url.startsWith('/api/')) {
+        const dbgChunks = [];
+        let dbgTotal = 0;
+        upRes.on('data', (c) => { if (dbgTotal < 4096) { dbgChunks.push(c); dbgTotal += c.length; } });
+        upRes.on('end', () => {
+          try {
+            const body = Buffer.concat(dbgChunks).toString('utf8').slice(0, 600).replace(/\s+/g, ' ');
+            appendFileSync(path.join(HERE, 'proxy.log'),
+              new Date().toISOString() + ' ' + req.method + ' ' + String(req.url).split('?')[0] +
+              ' -> ' + upStatus + ' len=' + String(upRes.headers['content-length'] || '?') + ' ' + body + '\n');
+          } catch {}
+        });
+      }
+      res.writeHead(upStatus, upRes.headers);
       upRes.pipe(res);
       return;
     }
@@ -779,6 +794,11 @@ function handleProxy(req, res, attempt = 1) {
   });
 
   upstream.on('error', async (err) => {
+    try {
+      appendFileSync(path.join(HERE, 'proxy.log'),
+        new Date().toISOString() + ' ERR ' + req.method + ' ' + String(req.url).split('?')[0] +
+        ' ' + String(err && err.code) + ' ' + String(err && err.message) + '\n');
+    } catch {}
     if (res.headersSent) {
       res.destroy();
       return;
@@ -1174,6 +1194,85 @@ function handle(req, res) {
       res.writeHead(204);
       res.end();
     });
+    return;
+  }
+
+  // Funnel 单请求体上限 ~256KB：手机把大文件切成 <200KB 小片 POST 到这里，
+  // 代理落盘拼接，最后一片(done=1)时流式转给上游 /api/session/uploadFileBinary。
+  if (pathname === '/__m/upload' && req.method === 'POST') {
+    if (!isAuthed(req)) {
+      res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('pair first\n');
+      return;
+    }
+    const sid = String(url.searchParams.get('sid') || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 48);
+    const idx = Number(url.searchParams.get('i') || 0);
+    const total = Number(url.searchParams.get('total') || 0);
+    const target = String(url.searchParams.get('target') || '');
+    const ctype = String(url.searchParams.get('ctype') || 'application/octet-stream');
+    const done = url.searchParams.get('done') === '1';
+    if (!sid || !Number.isFinite(idx) || idx < 0 || !target.startsWith('/api/session/uploadFileBinary')) {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('bad upload request\n');
+      return;
+    }
+    const dir = path.join(HERE, 'tmp', 'uploads');
+    try { mkdirSync(dir, { recursive: true }); } catch {}
+    const part = path.join(dir, sid + '.part');
+    const ws = createWriteStream(part, { flags: idx === 0 ? 'w' : 'a' });
+    ws.on('error', () => {
+      res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('chunk write failed\n');
+    });
+    ws.on('finish', () => {
+      if (!done) {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      let size = 0;
+      try { size = statSync(part).size; } catch {}
+      const headers = { ...proxyHeaders(req) };
+      headers['content-type'] = ctype;
+      headers['content-length'] = String(size);
+      delete headers['content-encoding'];
+      delete headers['transfer-encoding'];
+      const options = {
+        host: UP.host,
+        port: UP.port,
+        method: 'POST',
+        path: target,
+        headers,
+        agent: false,
+        timeout: 300000,
+      };
+      const up = http.request(options, (upRes) => {
+        const chunks = [];
+        upRes.on('data', (c) => chunks.push(c));
+        upRes.on('end', () => {
+          try { unlinkSync(part); } catch {}
+          const body = Buffer.concat(chunks);
+          const h = { ...upRes.headers };
+          delete h['content-encoding'];
+          delete h['transfer-encoding'];
+          h['content-length'] = String(body.byteLength);
+          res.writeHead(upRes.statusCode || 502, h);
+          res.end(body);
+        });
+      });
+      up.on('error', (err) => {
+        try { unlinkSync(part); } catch {}
+        if (!res.headersSent) {
+          res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
+          res.end('dsh-mobile: upload upstream failed — ' + err.message + '\n');
+        } else {
+          res.destroy();
+        }
+      });
+      up.on('timeout', () => { try { up.destroy(new Error('timeout')); } catch {} });
+      createReadStream(part).on('error', () => { try { up.destroy(new Error('read part failed')); } catch {} }).pipe(up);
+    });
+    req.pipe(ws);
     return;
   }
 

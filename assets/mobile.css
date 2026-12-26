@@ -328,3 +328,32 @@ html[data-dshm-keyboard] #root {
   [class*='_9r0rkG_trigger'] { max-width: 38px !important; flex-wrap: nowrap !important; padding: 0 2px !important; gap: 2px !important; overflow: hidden !important; align-items: center !important; }
   [class*='_9r0rkG_chevron'] { flex: none !important; }
 }
+
+/* dshm-composer-final-lock 2026-12-26: 权威排序块（html 前缀提权，整数 order，覆盖此前所有 v1..v9 规则）
+   行1: + 截图 相册 | 提问引导 | 完全权限 | 麦克风 | 自动朗读 | 模型列表
+   行2: 发送（最右） */
+@media (max-width: 560px) {
+  html[data-dshm-webview] [class*='GRgSLq_tools'],
+  html[data-dshm-webview] [class*='GRgSLq_trailing'] { display: contents !important; }
+  html[data-dshm-webview] [class*='GRgSLq_row'] {
+    gap: 2px !important; row-gap: 2px !important; flex-wrap: wrap !important;
+    --dsh-composer-model-text-display: none !important;
+    --dsh-composer-model-icon-display: block !important;
+  }
+  html[data-dshm-webview] [class*='GRgSLq_tools'] [class*='_add'] { order: 0 !important; }
+  html[data-dshm-webview] .dsh-shot-root { order: 1 !important; }
+  html[data-dshm-webview] .dsh-photo-root { order: 2 !important; }
+  html[data-dshm-webview] [data-dshm-qa='1'] { order: 3 !important; max-width: 112px !important; overflow: hidden !important; flex-shrink: 0 !important; }
+  html[data-dshm-webview] [class*='GRgSLq_modes'] { order: 4 !important; flex-shrink: 0 !important; }
+  html[data-dshm-webview] [class*='GRgSLq_activity'] { order: 5 !important; flex-shrink: 0 !important; display: flex !important; align-items: center !important; }
+  html[data-dshm-webview] [class*='GRgSLq_activity'] button { width: 32px !important; height: 32px !important; min-width: 32px !important; max-width: 32px !important; min-height: 32px !important; max-height: 32px !important; padding: 0 !important; }
+  html[data-dshm-webview] .dsh-tts-auto-pill { order: 6 !important; width: 28px !important; min-width: 28px !important; max-width: 28px !important; padding: 0 !important; gap: 0 !important; justify-content: center !important; overflow: hidden !important; flex-shrink: 0 !important; }
+  html[data-dshm-webview] .dsh-tts-auto-dot { display: none !important; }
+  html[data-dshm-webview] [class*='GRgSLq_standardControls'] { order: 7 !important; flex-shrink: 0 !important; display: flex !important; align-items: center !important; }
+  html[data-dshm-webview] [class*='_9r0rkG_root'] { order: 7 !important; max-width: 38px !important; overflow: hidden !important; flex-shrink: 0 !important; }
+  html[data-dshm-webview] [class*='_9r0rkG_trigger'] { max-width: 38px !important; flex-wrap: nowrap !important; padding: 0 2px !important; gap: 2px !important; overflow: hidden !important; align-items: center !important; }
+  html[data-dshm-webview] [class*='_9r0rkG_chevron'] { flex: none !important; }
+  html[data-dshm-webview] [data-dshm-break] { order: 8 !important; flex-basis: 100% !important; width: 0 !important; height: 0 !important; pointer-events: none !important; }
+  html[data-dshm-webview] [class*='_primary'] { order: 9 !important; margin-left: auto !important; position: static !important; top: auto !important; flex-shrink: 0 !important; }
+  html[data-dshm-webview] .wcu-composer { order: 10 !important; }
+}

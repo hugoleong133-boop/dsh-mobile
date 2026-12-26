@@ -2016,7 +2016,7 @@ window.__DSHM_JS_V = 'rb-20261206-2';
         if (!r.ok) { report('fail chunk ' + i + ' HTTP ' + r.status); throw new Error('chunk upload failed HTTP ' + r.status); }
         if (i === total - 1) {
           var text = await r.text();
-          report('done status=' + r.status + ' len=' + text.length);
+          report('done status=' + r.status + ' len=' + text.length + ' head=' + text.slice(0, 160).replace(/\s+/g, ' '));
           return new Response(text, { status: r.status, headers: { 'content-type': 'application/json' } });
         }
       }

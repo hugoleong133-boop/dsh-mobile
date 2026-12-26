@@ -442,12 +442,29 @@ function mintDshCookie(secret, days, authority) {
   return `${cookieNameFor(authority)}=v1.${body}.${sig}`;
 }
 
-const SECRET = readBrowserSecret(ARGS.credentials);
+let SECRET = readBrowserSecret(ARGS.credentials);
+let secretMtime = 0;
+try { secretMtime = statSync(ARGS.credentials).mtimeMs; } catch {}
+
+// DSH 更新/重启后会重写 .credentials.yaml 并轮换 browser-session secret。
+// 代理长期运行若仍用旧 secret 铸 cookie，DSH 会回 401 Unauthorized。
+// 每次取 cookie 前检查文件 mtime，变了就重读并清缓存。
+function refreshSecretIfChanged() {
+  try {
+    const st = statSync(ARGS.credentials);
+    if (st.mtimeMs !== secretMtime) {
+      SECRET = readBrowserSecret(ARGS.credentials);
+      secretMtime = st.mtimeMs;
+      cookieCache = { port: 0, value: '' };
+    }
+  } catch {}
+}
 
 // cookie 绑 authority（= host:port），上游换端口就得重铸，按端口缓存
 let cookieCache = { port: 0, value: '' };
 
 function dshCookie() {
+  refreshSecretIfChanged();
   if (cookieCache.port !== UP.port) {
     cookieCache = { port: UP.port, value: mintDshCookie(SECRET, ARGS.cookieDays, upAuthority()) };
   }

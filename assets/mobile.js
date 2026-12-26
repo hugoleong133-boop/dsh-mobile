@@ -1325,17 +1325,15 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       var shot = root.querySelector('.dsh-shot-root');
       var photo = root.querySelector('.dsh-photo-root');
 
-      // 2026-12-25 DSH 更新后：mic/model/send 全部搬进 tools，用 CSS order 固定行2
-      if (mic && mic.parentNode !== tools) { try { tools.appendChild(mic); } catch (e) {} }
-      if (model && model.parentNode !== tools) { try { tools.appendChild(model); } catch (e) {} }
-      if (send && send.parentNode !== tools) { try { tools.appendChild(send); } catch (e) {} }
-      if (send) { try { send.style.position = ''; send.style.top = ''; } catch (e) {} }
-      if (tools && send && !tools.querySelector('[data-dshm-break]')) {
+      // 2026-12-26：不再搬动 React 自己的节点（搬走会在发送/插话重渲染时抛 removeChild 异常 → 编辑框消失）。
+      // 改为 CSS display:contents 把 tools/trailing 拍平到 row，再用 order 排序；只插入我们自己的换行占位。
+      var rowEl = root.querySelector('[class*="_row"]');
+      if (rowEl && !root.querySelector('[data-dshm-break]')) {
         try {
           var brk = document.createElement('i');
           brk.setAttribute('data-dshm-break', '1');
           brk.style.cssText = 'flex-basis:100%;width:0;height:0;margin:0;padding:0;pointer-events:none;';
-          tools.insertBefore(brk, send);
+          rowEl.appendChild(brk);
         } catch (e) {}
       }
       var _tr = root.querySelector('[class*="_trailing"]');
@@ -1365,9 +1363,9 @@ window.__DSHM_JS_V = 'rb-20261206-2';
               if (st && st !== '提问引导' && st.length <= 4) { try { s.style.display = 'none'; } catch (e) {} }
             });
           }
-          var seq = [addBtn, shot, photo, hook, qa, modes, rewind, clean, mic, tts, model];
-          items.forEach(function (it) { it.style.order = '999'; });
-          seq.forEach(function (el, i) { if (el) el.style.order = String(i); });
+          [addBtn, shot, photo, hook, qa, modes, rewind, clean, mic, tts, model, send].forEach(function (el) {
+            if (el && el.style && el.style.order) { try { el.style.order = ''; } catch (e) {} }
+          });
         } catch (e) {}
       }
     } catch (e) {}
@@ -1794,6 +1792,99 @@ window.__DSHM_JS_V = 'rb-20261206-2';
         body: JSON.stringify({ type: 'iosprobe', v1: 12, vw: innerWidth, vh: innerHeight, items: out }),
         credentials: 'same-origin' }).catch(function () {});
       sessionStorage.setItem('_iosComposerProbe12', '1');
+    } catch (e) {}
+  }, 4200);
+})();
+
+// ---------- path-from-title 2026-12-23: 从卡片预览按钮的 title/aria-label 取完整路径 ----------
+// 卡片里那个 K5rwea_cardPreview 按钮的 title 就是 "D:\Data\天機系統-iOS.ipa"。
+// 有它就能直接拼 /api/file?path=...；没有就得等 /__m/find 扫盘（deadline 1.5s，实测约 2 秒）。
+(function () {
+  function scan() {
+    try {
+      var btns = document.querySelectorAll('button[data-dshm-carddl]');
+      for (var i = 0; i < btns.length; i++) {
+        var b = btns[i];
+        if (b.getAttribute('data-path')) continue;
+        var nm = b.getAttribute('data-name') || '';
+        if (!nm) continue;
+        var all = document.querySelectorAll('[title],[aria-label]');
+        for (var j = 0; j < all.length; j++) {
+          var v = (all[j].getAttribute('title') || '') + '\n' + (all[j].getAttribute('aria-label') || '');
+          if (v.indexOf(nm) >= 0 && /[A-Za-z]:[\\/]/.test(v)) {
+            var m = v.match(/[A-Za-z]:[\\/][^\n\r]*/);
+            if (m && m[0].trim().toLowerCase().slice(-nm.length) === nm.toLowerCase()) {
+              b.setAttribute('data-path', m[0].trim());
+              break;
+            }
+          }
+        }
+      }
+    } catch (e) {}
+  }
+  setInterval(scan, 800);
+  scan();
+})();
+
+// ---------- mac-screenshot 2026-12-23: Mac App 里点「截图」用 macOS 自带截图 ----------
+// dsh-screenshot 插件默认 POST /dsh-screenshot/region，让 DSH Host（Windows 那台）冻结桌面开框选。
+// Mac App 有原生通道 dshmScreenshot 时，截住这次点击，改成 macOS 的 screencapture -i。
+(function () {
+  var H = window.webkit && window.webkit.messageHandlers;
+  window.__dshmShotDeliver = function (b64, name) {
+    try {
+      var bin = atob(b64);
+      var arr = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      var blob = new Blob([arr], { type: 'image/png' });
+      var file = new File([blob], name || 'screenshot.png', { type: 'image/png' });
+      var transfer = new DataTransfer();
+      transfer.items.add(file);
+      var ev = null;
+      try { ev = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }); } catch (e) { ev = null; }
+      if (ev === null || ev.dataTransfer !== transfer) {
+        ev = new Event('drop', { bubbles: true, cancelable: true });
+        Object.defineProperty(ev, 'dataTransfer', { value: transfer, configurable: true });
+      }
+      var card = document.querySelector('[data-composer-card]');
+      var target = card instanceof Element ? card : document.body;
+      target.dispatchEvent(ev);
+    } catch (e) { try { alert('截图失败: ' + e); } catch (x) {} }
+  };
+  if (!(H && H.dshmScreenshot)) return;
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var b = t.closest('.dsh-shot-button');
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    try { H.dshmScreenshot.postMessage({ shift: !!e.shiftKey }); } catch (x) {}
+  }, true);
+})();
+
+// ---------- iOS composer 重排后全树探针 v5（含 aria） ----------
+(function () {
+  if (sessionStorage.getItem('_iosComposerProbe13')) return;
+  setTimeout(function () {
+    try {
+      var ta = document.querySelector('[contenteditable="true"]');
+      if (!ta) return;
+      var root = ta;
+      for (var i = 0; i < 8 && root; i++) { if (String(root.className || '').indexOf('GRgSLq_root') >= 0) break; root = root.parentElement; }
+      if (!root) return;
+      var out = []; var seen = 0;
+      function walk(el, d) {
+        if (seen > 140 || d > 7) return;
+        seen++;
+        var r = el.getBoundingClientRect();
+        out.push({ d: d, tag: el.tagName, c: String(el.className || '').slice(0, 70), a: (el.getAttribute && (el.getAttribute('aria-label') || '')) || '', t: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 18), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) });
+        for (var j = 0; j < el.children.length; j++) walk(el.children[j], d + 1);
+      }
+      walk(root, 0);
+      fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'iosprobe', v1: 13, vw: innerWidth, vh: innerHeight, items: out }),
+        credentials: 'same-origin' }).catch(function () {});
+      sessionStorage.setItem('_iosComposerProbe13', '1');
     } catch (e) {}
   }, 4200);
 })();

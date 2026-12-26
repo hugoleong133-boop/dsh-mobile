@@ -357,3 +357,31 @@ html[data-dshm-keyboard] #root {
   html[data-dshm-webview] [class*='_primary'] { order: 9 !important; margin-left: auto !important; position: static !important; top: auto !important; flex-shrink: 0 !important; }
   html[data-dshm-webview] .wcu-composer { order: 10 !important; }
 }
+
+/* dshm-composer-lock-v2 2026-12-26: 不依赖 DSH 哈希类名（GRgSLq_ 等），全部用 JS 打的 data-dshm-* 属性；
+   DSH 再更新改名/改语言也不会失效。整数 order：
+   行1: + 截图 相册 提问引导 完全权限 麦克风 自动朗读 模型列表 / 行2: 发送(最右) */
+@media (max-width: 560px) {
+  html[data-dshm-webview] [data-dshm-tools],
+  html[data-dshm-webview] [data-dshm-trailing] { display: contents !important; }
+  html[data-dshm-webview] [data-dshm-row] {
+    gap: 2px !important; row-gap: 2px !important; flex-wrap: wrap !important;
+    --dsh-composer-model-text-display: none !important;
+    --dsh-composer-model-icon-display: block !important;
+  }
+  html[data-dshm-webview] [data-dshm-add] { order: 0 !important; }
+  html[data-dshm-webview] [data-dshm-shot] { order: 1 !important; }
+  html[data-dshm-webview] [data-dshm-photo] { order: 2 !important; }
+  html[data-dshm-webview] [data-dshm-qa] { order: 3 !important; max-width: 112px !important; overflow: hidden !important; flex-shrink: 0 !important; }
+  html[data-dshm-webview] [data-dshm-modes] { order: 4 !important; flex-shrink: 0 !important; }
+  html[data-dshm-webview] [data-dshm-activity] { order: 5 !important; flex-shrink: 0 !important; display: flex !important; align-items: center !important; }
+  html[data-dshm-webview] [data-dshm-activity] button { width: 32px !important; height: 32px !important; min-width: 32px !important; max-width: 32px !important; min-height: 32px !important; max-height: 32px !important; padding: 0 !important; }
+  html[data-dshm-webview] [data-dshm-tts] { order: 6 !important; width: 28px !important; min-width: 28px !important; max-width: 28px !important; padding: 0 !important; gap: 0 !important; justify-content: center !important; overflow: hidden !important; flex-shrink: 0 !important; }
+  html[data-dshm-webview] .dsh-tts-auto-dot { display: none !important; }
+  html[data-dshm-webview] [data-dshm-std] { order: 7 !important; flex-shrink: 0 !important; display: flex !important; align-items: center !important; }
+  html[data-dshm-webview] [data-dshm-model] { order: 7 !important; max-width: 38px !important; overflow: hidden !important; flex-shrink: 0 !important; }
+  html[data-dshm-webview] [data-dshm-model] button { max-width: 38px !important; flex-wrap: nowrap !important; padding: 0 2px !important; gap: 2px !important; overflow: hidden !important; align-items: center !important; }
+  html[data-dshm-webview] [data-dshm-break] { order: 8 !important; flex-basis: 100% !important; width: 0 !important; height: 0 !important; pointer-events: none !important; }
+  html[data-dshm-webview] [data-dshm-send] { order: 9 !important; margin-left: auto !important; position: static !important; top: auto !important; flex-shrink: 0 !important; }
+  html[data-dshm-webview] .wcu-composer { order: 10 !important; }
+}

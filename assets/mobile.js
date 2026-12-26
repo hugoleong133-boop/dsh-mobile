@@ -1251,9 +1251,9 @@ window.__DSHM_JS_V = 'rb-20261206-2';
     var ta = document.querySelector('[contenteditable="true"]');
     if (!ta) return null;
     var e = ta;
-    for (var i = 0; i < 8 && e; i++) {
+    for (var i = 0; i < 10 && e; i++) {
       var c = String(e.className || '');
-      if (c.indexOf('GRgSLq_root') >= 0) return e;
+      if (c.indexOf('_root') >= 0 && e.querySelector && e.querySelector('[class*="_tools"]')) return e;
       e = e.parentElement;
     }
     return null;
@@ -1337,7 +1337,21 @@ window.__DSHM_JS_V = 'rb-20261206-2';
         } catch (e) {}
       }
       var _tr = root.querySelector('[class*="_trailing"]');
-      if (_tr) { try { _tr.style.marginBottom = '-20px'; } catch (e) {} }
+      if (_tr) { try { _tr.style.marginBottom = '-20px'; _tr.setAttribute('data-dshm-trailing', '1'); } catch (e) {} }
+      var _act = root.querySelector('[class*="_activity"]');
+      if (_act) { try { _act.setAttribute('data-dshm-activity', '1'); } catch (e) {} }
+      try {
+        if (rowEl) rowEl.setAttribute('data-dshm-row', '1');
+        if (tools) tools.setAttribute('data-dshm-tools', '1');
+        if (std) std.setAttribute('data-dshm-std', '1');
+        if (addBtn) addBtn.setAttribute('data-dshm-add', '1');
+        if (shot) shot.setAttribute('data-dshm-shot', '1');
+        if (photo) photo.setAttribute('data-dshm-photo', '1');
+        if (modes) modes.setAttribute('data-dshm-modes', '1');
+        if (tts) tts.setAttribute('data-dshm-tts', '1');
+        if (model) model.setAttribute('data-dshm-model', '1');
+        if (send) send.setAttribute('data-dshm-send', '1');
+      } catch (e) {}
       // 上下文 → 回 dock 原位
       if (dockEl && meter && meter.parentNode !== dockEl) { try { dockEl.appendChild(meter); } catch (e) {} }
 

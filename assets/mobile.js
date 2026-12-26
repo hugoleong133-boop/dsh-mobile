@@ -2017,6 +2017,11 @@ window.__DSHM_JS_V = 'rb-20261206-2';
         if (i === total - 1) {
           var text = await r.text();
           report('done status=' + r.status + ' len=' + text.length + ' head=' + text.slice(0, 160).replace(/\s+/g, ' '));
+          try {
+            var jo = JSON.parse(text);
+            var im = jo && jo.value && jo.value.image;
+            report('json ok=' + (jo && jo.ok) + ' hasValue=' + !!(jo && jo.value) + ' image=' + (im ? Object.keys(im).join('/') : '-') + ' mt=' + (im && im.mediaType) + ' dim=' + (im && im.width) + 'x' + (im && im.height));
+          } catch (e) { report('json parse fail: ' + e.message); }
           return new Response(text, { status: r.status, headers: { 'content-type': 'application/json' } });
         }
       }
@@ -2026,7 +2031,11 @@ window.__DSHM_JS_V = 'rb-20261206-2';
     if (!window.__DSH_FILE_UPLOAD__) {
       window.__DSH_FILE_UPLOAD__ = {
         fetch: function (url, init) {
-          try { return chunkUpload(url, init); } catch (e) { return fetch(url, init); }
+          try {
+            var pr = chunkUpload(url, init);
+            if (pr && pr.catch) pr.catch(function (e) { report('ERR ' + (e && e.message ? e.message : e)); });
+            return pr;
+          } catch (e) { report('ERRsync ' + (e && e.message ? e.message : e)); return fetch(url, init); }
         }
       };
     }

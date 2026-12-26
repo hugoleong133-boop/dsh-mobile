@@ -303,3 +303,11 @@ html[data-dshm-keyboard] #root {
   [class*='_primary'] { order: 8 !important; margin-left: auto !important; position: static !important; top: auto !important; flex-shrink: 0 !important; }
   .wcu-composer { order: 9 !important; }
 }
+
+/* dshm-composer-compact-v7 2026-12-26: CSS order 只认整数——7.5 无效导致换行占位变成 order:0（+ 独占第一行）。改整数 */
+@media (max-width: 560px) {
+  [class*='GRgSLq_standardControls'] { order: 7 !important; }
+  [data-dshm-break] { order: 8 !important; flex-basis: 100% !important; width: 0 !important; height: 0 !important; pointer-events: none !important; }
+  [class*='_primary'] { order: 9 !important; margin-left: auto !important; position: static !important; top: auto !important; flex-shrink: 0 !important; }
+  .wcu-composer { order: 10 !important; }
+}

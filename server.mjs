@@ -1444,6 +1444,48 @@ function handle(req, res) {
     return;
   }
 
+  // ---- /api/models/catalog 20s 内存缓存 ----
+  // DSH 0.3.0-rc.5 起 buildModelCatalog 逐 provider 走 listModels/resolveModelInfo → 一次 3s+；
+  // 页面被 llm/adapters-updated 事件驱动每秒重发 → 占满 WKWebView 同域 6 条连接 → 其它请求全排队
+  // → 延迟胶囊 1~2 万 ms。加 20 秒缓存：一秒内的重复调用直接拿缓存（0ms）。
+  if (pathname === '/api/models/catalog' && req.method === 'POST') {
+    const cc0 = [];
+    req.on('data', (c) => cc0.push(c));
+    req.on('end', () => {
+      const bodyIn = Buffer.concat(cc0);
+      const key = bodyIn.toString('utf8');
+      const cached = globalThis.__dshmCatalogCache;
+      if (cached && cached.key === key && Date.now() - cached.at < 20000) {
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(cached.body);
+        return;
+      }
+      const headers = proxyHeaders(req);
+      headers['content-length'] = String(bodyIn.byteLength);
+      headers['accept-encoding'] = 'identity';
+      const up = http.request({ host: UP.host, port: UP.port, method: 'POST', path: req.url, headers, agent: false, timeout: 60000 }, (upRes) => {
+        const cc = [];
+        upRes.on('data', (c) => cc.push(c));
+        upRes.on('end', () => {
+          const b = Buffer.concat(cc);
+          if ((upRes.statusCode || 0) === 200) globalThis.__dshmCatalogCache = { at: Date.now(), key, body: b };
+          const h = { ...upRes.headers };
+          delete h['content-encoding']; delete h['transfer-encoding'];
+          h['content-length'] = String(b.byteLength);
+          h['cache-control'] = 'no-store';
+          res.writeHead(upRes.statusCode || 502, h);
+          res.end(b);
+        });
+      });
+      up.on('error', (err) => {
+        if (!res.headersSent) { res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' }); res.end('catalog upstream failed: ' + err.message + '\n'); }
+      });
+      up.on('timeout', () => { try { up.destroy(new Error('timeout')); } catch {} });
+      up.end(bodyIn);
+    });
+    return;
+  }
+
   handleProxy(req, res);
 }
 

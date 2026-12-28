@@ -1534,33 +1534,45 @@ function handle(req, res) {
       const key = pathname + '|' + bodyIn.toString('utf8').replace(/"rpcId":"[^"]*"/, '"rpcId":""');
       const store = globalThis.__dshmSoftCache || (globalThis.__dshmSoftCache = new Map());
       const hit = store.get(key);
-      if (hit && Date.now() - hit.at < 60000) {
+
+      const doUp = (cb) => {
+        const headers = proxyHeaders(req);
+        headers['content-length'] = String(bodyIn.byteLength);
+        headers['accept-encoding'] = 'identity';
+        const up = http.request({ host: UP.host, port: UP.port, method: 'POST', path: req.url, headers, agent: false, timeout: 60000 }, (upRes) => {
+          const cc = [];
+          upRes.on('data', (c) => cc.push(c));
+          upRes.on('end', () => {
+            const b = Buffer.concat(cc);
+            if ((upRes.statusCode || 0) === 200) store.set(key, { at: Date.now(), body: b });
+            cb(upRes.statusCode || 502, b);
+          });
+        });
+        up.on('error', () => cb(502, null));
+        up.on('timeout', () => { try { up.destroy(new Error('timeout')); } catch {} });
+        up.end(bodyIn);
+      };
+
+      if (hit) {
+        // 有缓存就立刻回（不管多旧）——stale-while-revalidate：超 60s 就后台刷新
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
         res.end(hit.body);
+        if (Date.now() - hit.at > 60000) {
+          const rs = globalThis.__dshmSoftRefreshing || (globalThis.__dshmSoftRefreshing = new Set());
+          if (!rs.has(key)) { rs.add(key); doUp(() => rs.delete(key)); }
+        }
         return;
       }
-      const headers = proxyHeaders(req);
-      headers['content-length'] = String(bodyIn.byteLength);
-      headers['accept-encoding'] = 'identity';
-      const up = http.request({ host: UP.host, port: UP.port, method: 'POST', path: req.url, headers, agent: false, timeout: 60000 }, (upRes) => {
-        const cc = [];
-        upRes.on('data', (c) => cc.push(c));
-        upRes.on('end', () => {
-          const b = Buffer.concat(cc);
-          if ((upRes.statusCode || 0) === 200) store.set(key, { at: Date.now(), body: b });
-          const h = { ...upRes.headers };
-          delete h['content-encoding']; delete h['transfer-encoding'];
-          h['content-length'] = String(b.byteLength);
-          h['cache-control'] = 'no-store';
-          res.writeHead(upRes.statusCode || 502, h);
+
+      doUp((status, b) => {
+        if (status === 200) {
+          res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
           res.end(b);
-        });
+        } else {
+          res.writeHead(status || 502, { 'content-type': 'text/plain; charset=utf-8' });
+          res.end('softcache upstream failed\n');
+        }
       });
-      up.on('error', (err) => {
-        if (!res.headersSent) { res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' }); res.end('softcache upstream failed: ' + err.message + '\n'); }
-      });
-      up.on('timeout', () => { try { up.destroy(new Error('timeout')); } catch {} });
-      up.end(bodyIn);
     });
     return;
   }

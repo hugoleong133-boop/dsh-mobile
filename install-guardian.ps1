@@ -64,6 +64,11 @@ try {
                 Stop-Process -Id $c.OwningProcess -Force -ErrorAction Stop
             } catch { Log "  结束失败: $($_.Exception.Message)" }
         }
+        # 端口可能被多个旧 node 进程 SO_REUSEPORT 共享：杀掉 8765 的 owner 后会换另一个旧进程接管
+        # → 新代码永远不生效。把全部 node.exe 一并结束。
+        Get-Process node -ErrorAction SilentlyContinue | ForEach-Object {
+            try { Log "  额外结束 node 进程 PID=$($_.Id)"; Stop-Process -Id $_.Id -Force -ErrorAction Stop } catch {}
+        }
         Start-Sleep -Seconds 2
     } catch { Log "结束旧进程阶段异常: $($_.Exception.Message)" }
 

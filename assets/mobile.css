@@ -394,3 +394,9 @@ html[data-dshm-keyboard] #root {
   }
   html[data-dshm-webview] [data-dshm-primary-extra] + [data-dshm-send] { margin-left: 4px !important; }
 }
+
+/* dshm-composer-primary-extra-v2 2026-12-28: Tooltip 包裹后两个 primary 不是兄弟，+ 选择器匹配不到 →
+   用 :has() 在存在 extra 时把 send 的 margin-left 从 auto 改回 4px（iOS 18 Safari 支持 :has） */
+@media (max-width: 560px) {
+  html[data-dshm-webview]:has([data-dshm-primary-extra]) [data-dshm-send] { margin-left: 4px !important; }
+}

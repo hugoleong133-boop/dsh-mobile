@@ -1374,6 +1374,10 @@ window.__DSHM_JS_V = 'rb-20261206-2';
             if (i === _prs.length - 1) { pr.setAttribute('data-dshm-send', '1'); pr.removeAttribute('data-dshm-primary-extra'); }
             else { pr.setAttribute('data-dshm-primary-extra', '1'); pr.removeAttribute('data-dshm-send'); }
           });
+          try {
+            if (_prs.length > 1) _prs[_prs.length - 1].style.setProperty('margin-left', '4px', 'important');
+            else _prs[_prs.length - 1].style.removeProperty('margin-left');
+          } catch (e) {}
         } else if (send) send.setAttribute('data-dshm-send', '1');
       } catch (e) {}
       // 上下文 → 回 dock 原位

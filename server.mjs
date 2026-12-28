@@ -1512,17 +1512,25 @@ function handle(req, res) {
   // pluginInventory/list 5s…），页面一开同时发 → 6 条连接被占满 → 延迟胶囊 15~23 秒。
   // 60 秒内同 payload 的重复调用直接回缓存。key 去掉每次不同的 rpcId。
   const SOFT_PATHS = [
-    '/api/session/list', '/api/account/getBalance', '/api/account/getNotifications',
+    '/api/session/list', '/api/account/getBalance', '/api/account/getNotifications', '/api/account/getProfile',
     '/api/pluginInventory/list', '/api/dynamicCordisRunner/inventory', '/api/dynamicCordisRunner/syncInspectManifest',
     '/api/permissionPresets/catalog', '/api/remoteConnection/status', '/api/settings/describe',
     '/api/credentials/describe', '/api/web/listProviders', '/api/agentPresets/list',
-    '/api/commands/list', '/api/skills/list', '/api/pluginInventory/list', '/api/sessionStatus/mark'
+    '/api/commands/list', '/api/skills/list', '/api/sessionStatus/mark',
+    '/api/deviceHub/reportBrowserDetails', '/api/deviceHub/reportRecognition',
+    '/api/cuaAccess/systemStatus', '/api/cuaAccess/applications', '/api/cuaAccess/applicationIcons',
+    '/api/cuaAccess/systemInputConfiguration', '/api/cuaAccess/previewAvailable', '/api/cuaAccess/animationsAvailable',
+    '/api/schedule/catalog', '/open-in-app/apps'
   ];
   if (req.method === 'POST' && SOFT_PATHS.indexOf(pathname) >= 0) {
     const cc1 = [];
     req.on('data', (c) => cc1.push(c));
     req.on('end', () => {
       const bodyIn = Buffer.concat(cc1);
+      try {
+        (globalThis.__dshmSoftBodies || (globalThis.__dshmSoftBodies = {}))[pathname] = bodyIn;
+        globalThis.__dshmSoftLastAct = Date.now();
+      } catch {}
       const key = pathname + '|' + bodyIn.toString('utf8').replace(/"rpcId":"[^"]*"/, '"rpcId":""');
       const store = globalThis.__dshmSoftCache || (globalThis.__dshmSoftCache = new Map());
       const hit = store.get(key);
@@ -1720,3 +1728,42 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
     setTimeout(() => process.exit(0), 500).unref();
   });
 }
+
+// ---- idle 预热：空闲时把 soft 接口的缓存先刷热，下次打开 App 直接吃热缓存（不用等 7~14s 启动 burst）----
+setInterval(() => {
+  try {
+    const bodies = globalThis.__dshmSoftBodies || {};
+    const keys = Object.keys(bodies);
+    if (!keys.length) return;
+    if (Date.now() - (globalThis.__dshmSoftLastAct || 0) < 45000) return;
+    if (globalThis.__dshmSoftWarming) return;
+    globalThis.__dshmSoftWarming = true;
+    let left = keys.length;
+    const oneDone = () => { left -= 1; if (left <= 0) globalThis.__dshmSoftWarming = false; };
+    for (const pk of keys) {
+      const bin = bodies[pk];
+      const k = pk + '|' + bin.toString('utf8').replace(/"rpcId":"[^"]*"/, '"rpcId":""');
+      const cur = globalThis.__dshmSoftCache && globalThis.__dshmSoftCache.get(k);
+      if (cur && Date.now() - cur.at < 60000) { oneDone(); continue; }
+      try {
+        const h = { host: upAuthority(), origin: upOrigin(), 'content-type': 'application/json',
+          'content-length': String(bin.byteLength), 'accept-encoding': 'identity', cookie: dshCookie() };
+        const up = http.request({ host: UP.host, port: UP.port, method: 'POST', path: pk, headers: h, agent: false, timeout: 60000 }, (upRes) => {
+          const cc = [];
+          upRes.on('data', (c) => cc.push(c));
+          upRes.on('end', () => {
+            if ((upRes.statusCode || 0) === 200) {
+              const b = Buffer.concat(cc);
+              const store = globalThis.__dshmSoftCache || (globalThis.__dshmSoftCache = new Map());
+              store.set(k, { at: Date.now(), body: b });
+            }
+            oneDone();
+          });
+        });
+        up.on('error', oneDone);
+        up.on('timeout', () => { try { up.destroy(new Error('timeout')); } catch {} oneDone(); });
+        up.end(bin);
+      } catch { oneDone(); }
+    }
+  } catch { try { globalThis.__dshmSoftWarming = false; } catch {} }
+}, 20000).unref();

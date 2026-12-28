@@ -2155,3 +2155,25 @@ window.__DSHM_JS_V = 'rb-20261206-2';
     }, 15000);
   } catch (e) {}
 })();
+
+
+// ---------- dshm-jserr: 页面 JS 异常上报（排查 15:36 重载后页面静默死掉） ----------
+(function () {
+  function postX(o) {
+    try {
+      fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(o), credentials: 'same-origin' }).catch(function () {});
+    } catch (e) {}
+  }
+  try {
+    window.addEventListener('error', function (e) {
+      postX({ type: 'jserr', m: String(e.message || ''), s: String(e.filename || '') + ':' + e.lineno + ':' + e.colno,
+        st: e.error && e.error.stack ? String(e.error.stack).slice(0, 600) : '' });
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      var r = e.reason;
+      postX({ type: 'jserr', m: 'unhandledrejection: ' + String(r && r.message ? r.message : r),
+        st: r && r.stack ? String(r.stack).slice(0, 600) : '' });
+    });
+  } catch (e) {}
+})();

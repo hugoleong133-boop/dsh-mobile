@@ -254,6 +254,11 @@ function probeOneHttpPort(port) {
         (res) => {
           const ct = String(res.headers['content-type'] || '');
           res.resume();
+          // 2026-12-27: SenseVoice 语音 worker 也是 127.0.0.1 上的 HTTP 服务、也是 DeepSeek Harness.exe
+          // 的子进程，会被算进候选端口；它对任何请求都回 401 + application/json {"error":"Unauthorized"}。
+          // 早期「所有 /api 401 {"error":"Unauthorized"}」「语音识别尚未就绪」就是探测选中了它。
+          // 真 Web GUI 的 401 是 text/plain。把 JSON 响应排除掉。
+          if (ct.includes('application/json')) { finish(false); return; }
           // 只要能返回 HTTP 状态码就说明是 HTTP 服务
           const goodStatus = [200, 201, 204, 301, 302, 303, 307, 308, 401, 403].includes(res.statusCode || 0);
           const isHtml = ct.includes('text/html');
@@ -279,7 +284,7 @@ async function pickHttpPortAsync(ports) {
   for (let i = 0; i < sorted.length; i++) {
     if (results[i]) return sorted[i];
   }
-  return sorted[0];
+  return 0;
 }
 
 async function statusProbeRefreshAsync() {
@@ -1090,6 +1095,38 @@ function handle(req, res) {
     });
     createReadStream(file).on('error', () => { try { res.destroy(); } catch { } }).pipe(res);
     return;
+  }
+
+  // ---- fast path: /api/file?path=... 直接从磁盘流式返回 ----
+  // DSH 0.3.0-rc.5 的 /api/file 用 fs.readBytes 把整个文件读进内存再 new Response(bytes)：
+  // 13MB 的 IPA TTFB 要 4~18 秒（旧版本是流式，很快）。
+  // 文件就在本机，已认证请求直接 createReadStream → 毫秒级。
+  if (pathname === '/api/file' && (req.method === 'GET' || req.method === 'HEAD') && isAuthed(req)) {
+    try {
+      const fp = path.resolve(url.searchParams.get('path') || '');
+      if (shareAllowed(fp)) {
+        let st; try { st = statSync(fp); } catch {}
+        if (st && st.isFile()) {
+          const ext = path.extname(fp).toLowerCase();
+          const MIME = {
+            '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+            '.webp': 'image/webp', '.svg': 'image/svg+xml', '.bmp': 'image/bmp', '.heic': 'image/heic',
+            '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.json': 'application/json; charset=utf-8',
+            '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4',
+            '.ipa': 'application/octet-stream', '.apk': 'application/octet-stream',
+            '.exe': 'application/octet-stream', '.dmg': 'application/octet-stream',
+          };
+          res.writeHead(200, {
+            'content-type': MIME[ext] || 'application/octet-stream',
+            'content-length': st.size,
+            'cache-control': 'private, max-age=31536000, immutable',
+          });
+          if (req.method === 'HEAD') { res.end(); return; }
+          createReadStream(fp).on('error', () => { try { res.destroy(); } catch {} }).pipe(res);
+          return;
+        }
+      }
+    } catch {}
   }
 
   if (pathname === '/__m/dl') {

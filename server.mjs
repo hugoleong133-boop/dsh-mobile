@@ -854,6 +854,11 @@ function handle(req, res) {
   // 临时访问日志：排查「手机打开微信条目却显示别的页面」
   // 临时访问日志：排查「手机打开微信条目却显示别的页面」
   try {
+    const __t0 = Date.now();
+    res.on('finish', () => {
+      const __ms = Date.now() - __t0;
+      if (__ms >= 1000) { try { appendFileSync(path.join(HERE, 'perf.log'), new Date().toISOString() + ' ' + __ms + 'ms ' + req.method + ' ' + pathname + '\n'); } catch {} }
+    });
     const __accPath = path.join(HERE, 'access.log');
     if (existsSync(__accPath) && statSync(__accPath).size > 4 * 1024 * 1024) {
       try { renameSync(__accPath, path.join(HERE, 'access.1.log')); } catch {}

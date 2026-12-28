@@ -2127,3 +2127,27 @@ window.__DSHM_JS_V = 'rb-20261206-2';
   } catch (e) {}
 })();
 
+
+// ---------- dshm-lat-probe: 把 /__m/status fetch 的实际耗时（latency badge 的来源）报进 diag ----------
+(function () {
+  try {
+    setInterval(function () {
+      try {
+        var es = performance.getEntriesByType('resource').filter(function (e) {
+          return e.name.indexOf('/__m/status') >= 0;
+        });
+        if (!es.length) return;
+        var max = 0;
+        es.slice(-30).forEach(function (e) { if ((e.duration || 0) > max) max = e.duration || 0; });
+        if (max > 800) {
+          var top = es.slice(-5).map(function (e) { return Math.round(e.duration); }).join(',');
+          var all = performance.getEntriesByType('resource').slice(-200).map(function (e) { return { n: (e.name || '').split('/').pop().slice(0, 40), d: Math.round(e.duration || 0) }; });
+          all.sort(function (a, b) { return b.d - a.d; });
+          var worst = all.slice(0, 5).map(function (x) { return x.n + '=' + x.d; }).join(' | ');
+          fetch('/__m/diag', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin',
+            body: JSON.stringify({ type: 'lat', max: Math.round(max), last: top, worst: worst, vis: document.visibilityState }) }).catch(function () {});
+        }
+      } catch (e) {}
+    }, 15000);
+  } catch (e) {}
+})();

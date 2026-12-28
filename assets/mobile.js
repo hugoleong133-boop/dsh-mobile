@@ -1368,7 +1368,13 @@ window.__DSHM_JS_V = 'rb-20261206-2';
         if (modes) modes.setAttribute('data-dshm-modes', '1');
         if (tts) tts.setAttribute('data-dshm-tts', '1');
         if (model) model.setAttribute('data-dshm-model', '1');
-        if (send) send.setAttribute('data-dshm-send', '1');
+        var _prs = Array.from(root.querySelectorAll('[class*="_primary"]'));
+        if (_prs.length) {
+          _prs.forEach(function (pr, i) {
+            if (i === _prs.length - 1) { pr.setAttribute('data-dshm-send', '1'); pr.removeAttribute('data-dshm-primary-extra'); }
+            else { pr.setAttribute('data-dshm-primary-extra', '1'); pr.removeAttribute('data-dshm-send'); }
+          });
+        } else if (send) send.setAttribute('data-dshm-send', '1');
       } catch (e) {}
       // 上下文 → 回 dock 原位
       if (dockEl && meter && meter.parentNode !== dockEl) { try { dockEl.appendChild(meter); } catch (e) {} }

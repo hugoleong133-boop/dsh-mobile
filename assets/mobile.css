@@ -385,3 +385,12 @@ html[data-dshm-keyboard] #root {
   html[data-dshm-webview] [data-dshm-send] { order: 9 !important; margin-left: auto !important; position: static !important; top: auto !important; flex-shrink: 0 !important; }
   html[data-dshm-webview] .wcu-composer { order: 10 !important; }
 }
+
+/* dshm-composer-primary-extra 2026-12-28: 发送中会出现第二个 primary（interruptible stop 方块）→
+   两个都 margin-left:auto 会被平分飞开（一个居中一个最右）。只让第一个 extra 用 auto，send 紧跟其后。 */
+@media (max-width: 560px) {
+  html[data-dshm-webview] [data-dshm-primary-extra] {
+    order: 9 !important; margin-left: auto !important; flex-shrink: 0 !important;
+  }
+  html[data-dshm-webview] [data-dshm-primary-extra] + [data-dshm-send] { margin-left: 4px !important; }
+}

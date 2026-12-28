@@ -1444,39 +1444,52 @@ function handle(req, res) {
     return;
   }
 
-  // ---- /api/models/catalog 20s 内存缓存（无 key，全站共享）+ in-flight 去重 ----
+  // ---- /api/models/catalog 内存缓存 + 过期后后台刷新（stale-while-revalidate）----
   // DSH 0.3.0-rc.5 起 buildModelCatalog 逐 provider 走 listModels/resolveModelInfo → 一次 3s+；
-  // 页面被 llm/adapters-updated 事件驱动每秒重发 → 占满 WKWebView 同域 6 条连接 → 其它请求全排队
-  // → 延迟胶囊 1~2 万 ms。响应与请求体无关，直接全站共享缓存；并发 miss 只让一个打上游。
+  // 页面被 llm/adapters-updated 事件驱动每秒重发 → 占满 WKWebView 同域 6 条连接 → 其它请求全排队。
+  // 缓存 TTL 5 分钟；过期后仍立即回旧缓存，同时后台刷一次（不阻塞任何请求）。
   if (pathname === '/api/models/catalog' && req.method === 'POST') {
     const cc0 = [];
     req.on('data', (c) => cc0.push(c));
     req.on('end', () => {
       const bodyIn = Buffer.concat(cc0);
-      try {
-        if (!globalThis.__dshmCatLogN || globalThis.__dshmCatLogN < 6) {
-          globalThis.__dshmCatLogN = (globalThis.__dshmCatLogN || 0) + 1;
-          appendFileSync(path.join(HERE, 'catalog.log'),
-            new Date().toISOString() + ' len=' + bodyIn.byteLength + ' hit=' +
-            (globalThis.__dshmCatalogCache && Date.now() - globalThis.__dshmCatalogCache.at < 20000 ? 'Y' : 'N') +
-            ' head=' + JSON.stringify(bodyIn.toString('utf8').slice(0, 200)) + '\n');
-        }
-      } catch {}
       const cached = globalThis.__dshmCatalogCache;
-      if (cached && Date.now() - cached.at < 20000) {
+      const CATALOG_TTL = 300000;
+
+      const doUpstream = (cb) => {
+        const headers = proxyHeaders(req);
+        headers['content-length'] = String(bodyIn.byteLength);
+        headers['accept-encoding'] = 'identity';
+        const up = http.request({ host: UP.host, port: UP.port, method: 'POST', path: req.url, headers, agent: false, timeout: 60000 }, (upRes) => {
+          const cc = [];
+          upRes.on('data', (c) => cc.push(c));
+          upRes.on('end', () => {
+            const b = Buffer.concat(cc);
+            if ((upRes.statusCode || 0) === 200) globalThis.__dshmCatalogCache = { at: Date.now(), body: b };
+            cb(upRes.statusCode || 502, b);
+          });
+        });
+        up.on('error', () => cb(502, null));
+        up.on('timeout', () => { try { up.destroy(new Error('timeout')); } catch {} });
+        up.end(bodyIn);
+      };
+
+      if (cached) {
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
         res.end(cached.body);
+        if (Date.now() - cached.at > CATALOG_TTL && !globalThis.__dshmCatalogRefreshing) {
+          globalThis.__dshmCatalogRefreshing = true;
+          doUpstream(() => { globalThis.__dshmCatalogRefreshing = false; });
+        }
         return;
       }
+
       let st = globalThis.__dshmCatalogState;
       if (!st) st = globalThis.__dshmCatalogState = { waiters: [], busy: false };
       st.waiters.push(res);
       if (st.busy) return;
       st.busy = true;
-      const headers = proxyHeaders(req);
-      headers['content-length'] = String(bodyIn.byteLength);
-      headers['accept-encoding'] = 'identity';
-      const finish = (status, b) => {
+      doUpstream((status, b) => {
         const ws = st.waiters; st.waiters = []; st.busy = false;
         for (const w of ws) {
           try {
@@ -1489,17 +1502,55 @@ function handle(req, res) {
             }
           } catch {}
         }
-      };
+      });
+    });
+    return;
+  }
+
+  // ---- 页面刚打开时的 burst 读接口软缓存 60s ----
+  // DSH 0.3.0 这些启动 RPC 各自 3~9 秒（session/list 9s、account/getBalance 7.7s、getNotifications 7.5s、
+  // pluginInventory/list 5s…），页面一开同时发 → 6 条连接被占满 → 延迟胶囊 15~23 秒。
+  // 60 秒内同 payload 的重复调用直接回缓存。key 去掉每次不同的 rpcId。
+  const SOFT_PATHS = [
+    '/api/session/list', '/api/account/getBalance', '/api/account/getNotifications',
+    '/api/pluginInventory/list', '/api/dynamicCordisRunner/inventory', '/api/dynamicCordisRunner/syncInspectManifest',
+    '/api/permissionPresets/catalog', '/api/remoteConnection/status', '/api/settings/describe',
+    '/api/credentials/describe', '/api/web/listProviders', '/api/agentPresets/list',
+    '/api/commands/list', '/api/skills/list', '/api/pluginInventory/list', '/api/sessionStatus/mark'
+  ];
+  if (req.method === 'POST' && SOFT_PATHS.indexOf(pathname) >= 0) {
+    const cc1 = [];
+    req.on('data', (c) => cc1.push(c));
+    req.on('end', () => {
+      const bodyIn = Buffer.concat(cc1);
+      const key = pathname + '|' + bodyIn.toString('utf8').replace(/"rpcId":"[^"]*"/, '"rpcId":""');
+      const store = globalThis.__dshmSoftCache || (globalThis.__dshmSoftCache = new Map());
+      const hit = store.get(key);
+      if (hit && Date.now() - hit.at < 60000) {
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(hit.body);
+        return;
+      }
+      const headers = proxyHeaders(req);
+      headers['content-length'] = String(bodyIn.byteLength);
+      headers['accept-encoding'] = 'identity';
       const up = http.request({ host: UP.host, port: UP.port, method: 'POST', path: req.url, headers, agent: false, timeout: 60000 }, (upRes) => {
         const cc = [];
         upRes.on('data', (c) => cc.push(c));
         upRes.on('end', () => {
           const b = Buffer.concat(cc);
-          if ((upRes.statusCode || 0) === 200) globalThis.__dshmCatalogCache = { at: Date.now(), body: b };
-          finish(upRes.statusCode || 502, b);
+          if ((upRes.statusCode || 0) === 200) store.set(key, { at: Date.now(), body: b });
+          const h = { ...upRes.headers };
+          delete h['content-encoding']; delete h['transfer-encoding'];
+          h['content-length'] = String(b.byteLength);
+          h['cache-control'] = 'no-store';
+          res.writeHead(upRes.statusCode || 502, h);
+          res.end(b);
         });
       });
-      up.on('error', (err) => finish(502, null));
+      up.on('error', (err) => {
+        if (!res.headersSent) { res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' }); res.end('softcache upstream failed: ' + err.message + '\n'); }
+      });
       up.on('timeout', () => { try { up.destroy(new Error('timeout')); } catch {} });
       up.end(bodyIn);
     });

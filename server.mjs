@@ -864,6 +864,13 @@ function handle(req, res) {
     return;
   }
   const pathname = url.pathname;
+  // 发送消息后清掉 session/list 的软缓存：旧响应里的 running:true 会让 UI 把主按钮卡在「停止」
+  if (pathname === '/api/session/prompt') {
+    try {
+      const sc = globalThis.__dshmSoftCache;
+      if (sc) for (const k of Array.from(sc.keys())) if (k.indexOf('/api/session/list|') === 0) sc.delete(k);
+    } catch {}
+  }
   // 临时访问日志：排查「手机打开微信条目却显示别的页面」
   // 临时访问日志：排查「手机打开微信条目却显示别的页面」
   try {

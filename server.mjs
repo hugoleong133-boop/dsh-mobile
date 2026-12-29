@@ -1565,6 +1565,43 @@ function handle(req, res) {
     return;
   }
 
+  // ---- 轮询 GET 接口 2.5s 微缓存 ----
+  // 页面每秒打 dsh-help-me-to-ask/pending|session-prefs、dsh-tts-api/notify、genn/scope、modlens/paste
+  // 一大堆；DSH 0.3.0 每个都要 1~2 秒 → 6 条连接坐满，整个页面都慢（含 intro 素材、编辑框）。
+  // 2.5 秒内同 URL 直接回缓存。轮询型状态 2.5s 的陈旧无感。
+  const POLL_GET = ['/dsh-help-me-to-ask/pending', '/dsh-help-me-to-ask/session-prefs', '/dsh-tts-api/notify', '/genn/scope', '/modlens/paste'];
+  if (req.method === 'GET' && POLL_GET.indexOf(pathname) >= 0) {
+    const pk = pathname + (url.search || '');
+    const pst = globalThis.__dshmPollCache || (globalThis.__dshmPollCache = new Map());
+    const phit = pst.get(pk);
+    if (phit && Date.now() - phit.at < 2500) {
+      res.writeHead(200, { 'content-type': phit.ct || 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(phit.body);
+      return;
+    }
+    const headers = proxyHeaders(req);
+    headers['accept-encoding'] = 'identity';
+    const up = http.request({ host: UP.host, port: UP.port, method: 'GET', path: req.url, headers, agent: false, timeout: 30000 }, (upRes) => {
+      const cc = [];
+      upRes.on('data', (c) => cc.push(c));
+      upRes.on('end', () => {
+        const b = Buffer.concat(cc);
+        const ct = String(upRes.headers['content-type'] || 'application/json; charset=utf-8');
+        if ((upRes.statusCode || 0) === 200) pst.set(pk, { at: Date.now(), body: b, ct });
+        const h = { ...upRes.headers };
+        delete h['content-encoding']; delete h['transfer-encoding'];
+        h['content-length'] = String(b.byteLength);
+        h['cache-control'] = 'no-store';
+        res.writeHead(upRes.statusCode || 502, h);
+        res.end(b);
+      });
+    });
+    up.on('error', (err) => { if (!res.headersSent) { res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' }); res.end('poll cache upstream failed: ' + err.message + '\n'); } });
+    up.on('timeout', () => { try { up.destroy(new Error('timeout')); } catch {} });
+    up.end();
+    return;
+  }
+
   handleProxy(req, res);
 }
 

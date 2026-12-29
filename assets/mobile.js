@@ -2010,12 +2010,18 @@ window.__DSHM_JS_V = 'rb-20261206-2';
     var body = init && init.body;
     if (!(body instanceof Blob) || body.size <= CHUNK) return fetch(url, init);
     if (String(url).charAt(0) !== '/') url = '/' + url;
-    var sid = Math.random().toString(36).slice(2) + Date.now().toString(36);
-    var total = Math.ceil(body.size / CHUNK);
-    var headers = (init && init.headers) || {};
-    var ctype = headers['content-type'] || headers['Content-Type'] || 'application/octet-stream';
-    report('start size=' + body.size + ' chunks=' + total + ' target=' + String(url).slice(0, 60));
     return (async function () {
+      // tailnet 直连：没有 Funnel 的 ~256KB 限制 → 先整份一次过；失败(502/413)再回退分片
+      try {
+        var rd = await fetch(url, init);
+        if (rd && rd.ok) { report('direct ok size=' + body.size); return rd; }
+        report('direct fail HTTP ' + (rd && rd.status) + ' -> chunk fallback');
+      } catch (e) { report('direct err ' + (e && e.message) + ' -> chunk fallback'); }
+      var sid = Math.random().toString(36).slice(2) + Date.now().toString(36);
+      var total = Math.ceil(body.size / CHUNK);
+      var headers = (init && init.headers) || {};
+      var ctype = headers['content-type'] || headers['Content-Type'] || 'application/octet-stream';
+      report('start size=' + body.size + ' chunks=' + total + ' target=' + String(url).slice(0, 60));
       for (var i = 0; i < total; i++) {
         var slice = body.slice(i * CHUNK, Math.min(body.size, (i + 1) * CHUNK));
         var q = '/__m/upload?sid=' + sid + '&i=' + i + '&total=' + total
@@ -2037,6 +2043,7 @@ window.__DSHM_JS_V = 'rb-20261206-2';
       }
     })();
   }
+
   try {
     if (!window.__DSH_FILE_UPLOAD__) {
       window.__DSH_FILE_UPLOAD__ = {

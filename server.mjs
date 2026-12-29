@@ -1534,7 +1534,7 @@ function handle(req, res) {
       const key = pathname + '|' + bodyIn.toString('utf8').replace(/"rpcId":"[^"]*"/, '"rpcId":""');
       const store = globalThis.__dshmSoftCache || (globalThis.__dshmSoftCache = new Map());
       const hit = store.get(key);
-      if (hit && Date.now() - hit.at < 60000) {
+      if (hit && Date.now() - hit.at < 300000) {
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
         res.end(hit.body);
         return;

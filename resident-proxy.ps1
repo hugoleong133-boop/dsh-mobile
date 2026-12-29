@@ -127,6 +127,8 @@ while ($true) {
                 Write-Log "server.mjs 已更新 → 重启代理加载新代码"
                 $ccs = Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue
                 foreach ($ccx in $ccs) { try { Stop-Process -Id $ccx.OwningProcess -Force -ErrorAction Stop } catch {} }
+                # 8765 可能被多个 node 进程 SO_REUSEPORT 共享：杀光所有 node，避免旧进程继续占着
+                Get-Process node -ErrorAction SilentlyContinue | ForEach-Object { try { Stop-Process -Id $_.Id -Force -ErrorAction Stop } catch {} }
                 Start-Sleep -Seconds 2
             }
             $script:serverMtime = $sm.LastWriteTimeUtc

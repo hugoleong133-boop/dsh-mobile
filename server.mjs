@@ -1601,7 +1601,7 @@ function handle(req, res) {
     const pk = pathname + (url.search || '');
     const pst = globalThis.__dshmPollCache || (globalThis.__dshmPollCache = new Map());
     const phit = pst.get(pk);
-    if (phit && Date.now() - phit.at < 12000) {
+    if (phit && Date.now() - phit.at < 60000) {
       res.writeHead(200, { 'content-type': phit.ct || 'application/json; charset=utf-8', 'cache-control': 'no-store' });
       res.end(phit.body);
       return;

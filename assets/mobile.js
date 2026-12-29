@@ -2177,3 +2177,36 @@ window.__DSHM_JS_V = 'rb-20261206-2';
     });
   } catch (e) {}
 })();
+
+
+// ---------- dshm-poll-gate: 页面刚打开时先压住轮询，别让 6 条连接被它们先占满 ----------
+// 轮询接口（提问引导 pending/session-prefs、tts notify、genn/scope、modlens/paste）每秒都在打；
+// 页面刚加载时它们会抢先占满 WKWebView 的 6 条连接 → 开场动画素材、session/list、编辑框全部排队。
+// 门开之前（load 后 2s / 触摸 / 最长 20s）把这些 fetch 挂住不发。
+(function () {
+  try {
+    if (window.__dshmPollGate) return;
+    var POLLS = ['/dsh-help-me-to-ask/pending', '/dsh-help-me-to-ask/session-prefs', '/dsh-tts-api/notify', '/genn/scope', '/modlens/paste'];
+    window.__dshmPollGate = { open: false };
+    function openGate() { window.__dshmPollGate.open = true; }
+    setTimeout(openGate, 20000);
+    window.addEventListener('load', function () { setTimeout(openGate, 2000); });
+    window.addEventListener('touchstart', openGate, { once: true, passive: true });
+    var of = window.fetch;
+    window.fetch = function (input, init) {
+      try {
+        var u = (typeof input === 'string') ? input : (input && input.url) || '';
+        var path = u.split('?')[0].replace(/^https?:\/\/[^/]+/, '');
+        if (!window.__dshmPollGate.open && POLLS.indexOf(path) >= 0) {
+          return new Promise(function (resolve) {
+            var n = 0;
+            var t = setInterval(function () {
+              if (window.__dshmPollGate.open || ++n > 150) { clearInterval(t); resolve(of.call(window, input, init)); }
+            }, 200);
+          });
+        }
+      } catch (e) {}
+      return of.apply(window, arguments);
+    };
+  } catch (e) {}
+})();

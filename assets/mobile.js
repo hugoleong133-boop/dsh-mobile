@@ -2210,3 +2210,27 @@ window.__DSHM_JS_V = 'rb-20261206-2';
     };
   } catch (e) {}
 })();
+
+
+// ---------- dshm-resume-reload: 手机回桌面再回来，DSH 的 WebSocket 已断 → 界面停在「重新连接中」→ 自动重载 ----------
+(function () {
+  try {
+    var hiddenAt = 0;
+    document.addEventListener('visibilitychange', function () {
+      try {
+        if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+        if (document.visibilityState === 'visible' && hiddenAt && Date.now() - hiddenAt > 10000) {
+          setTimeout(function () {
+            try {
+              var s = (document.body && document.body.innerText) || '';
+              if (s.indexOf('重新连接') >= 0 || s.indexOf('重新連接') >= 0 || s.indexOf('正在自动重新连接') >= 0) {
+                location.reload();
+              }
+            } catch (e) {}
+          }, 1500);
+        }
+        hiddenAt = 0;
+      } catch (e) {}
+    });
+  } catch (e) {}
+})();

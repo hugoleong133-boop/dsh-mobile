@@ -1674,6 +1674,7 @@ function serializeHandshake(res) {
 
 function handleUpgrade(req, clientSocket, head) {
   clientSocket.on('error', () => clientSocket.destroy());
+  try { appendFileSync(path.join(HERE, 'ws.log'), new Date().toISOString() + ' OPEN ' + (req.url || '') + '\n'); } catch {}
 
   if (!isAuthed(req)) {
     clientSocket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
@@ -1696,6 +1697,11 @@ function handleUpgrade(req, clientSocket, head) {
     clientSocket.on('error', () => upSocket.destroy());
     upSocket.pipe(clientSocket);
     clientSocket.pipe(upSocket);
+    try {
+      appendFileSync(path.join(HERE, 'ws.log'), new Date().toISOString() + ' UPGRADED ' + (req.url || '') + '\n');
+      upSocket.on('close', () => { try { appendFileSync(path.join(HERE, 'ws.log'), new Date().toISOString() + ' CLOSE(up) ' + (req.url || '') + '\n'); } catch {} });
+      clientSocket.on('close', () => { try { appendFileSync(path.join(HERE, 'ws.log'), new Date().toISOString() + ' CLOSE(client) ' + (req.url || '') + '\n'); } catch {} });
+    } catch {}
   });
 
   upstream.on('response', (upRes) => {

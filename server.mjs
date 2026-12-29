@@ -1619,6 +1619,44 @@ function handle(req, res) {
     return;
   }
 
+  // ---- 静态资源（开场动画素材等）内存缓存 1 小时 ----
+  // DSH 0.3.0 每个请求都 1~2s（服务端慢）→ intro 的几十个素材（three.js、png、wav…）要 20 秒才加载完
+  // →「等很久才到启动画面」+ 配音素材晚到 → 没声音。静态文件不会变，缓存一次后面 reload 全 0ms。
+  if (req.method === 'GET' && (
+        pathname.indexOf('/unit02-intro/') === 0 || pathname.indexOf('/rei-intro/') === 0 ||
+        pathname.indexOf('/shinji-intro/') === 0 || pathname.indexOf('/mari-intro/') === 0 ||
+        pathname.indexOf('/assets/') === 0 || pathname.indexOf('/plugins/') === 0)) {
+    const sk = req.url;
+    const sst = globalThis.__dshmStaticCache || (globalThis.__dshmStaticCache = new Map());
+    const shit = sst.get(sk);
+    if (shit) {
+      res.writeHead(200, { 'content-type': shit.ct, 'content-length': String(shit.body.byteLength), 'cache-control': 'public, max-age=31536000, immutable' });
+      res.end(shit.body);
+      return;
+    }
+    const headers = proxyHeaders(req);
+    headers['accept-encoding'] = 'identity';
+    const up = http.request({ host: UP.host, port: UP.port, method: 'GET', path: req.url, headers, agent: false, timeout: 60000 }, (upRes) => {
+      const cc = [];
+      upRes.on('data', (c) => cc.push(c));
+      upRes.on('end', () => {
+        const b = Buffer.concat(cc);
+        const ct = String(upRes.headers['content-type'] || 'application/octet-stream');
+        if ((upRes.statusCode || 0) === 200 && b.byteLength <= 8 * 1024 * 1024) sst.set(sk, { body: b, ct });
+        const h = { ...upRes.headers };
+        delete h['content-encoding']; delete h['transfer-encoding'];
+        h['content-length'] = String(b.byteLength);
+        h['cache-control'] = 'no-store';
+        res.writeHead(upRes.statusCode || 502, h);
+        res.end(b);
+      });
+    });
+    up.on('error', (err) => { if (!res.headersSent) { res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' }); res.end('static cache upstream failed: ' + err.message + '\n'); } });
+    up.on('timeout', () => { try { up.destroy(new Error('timeout')); } catch {} });
+    up.end();
+    return;
+  }
+
   handleProxy(req, res);
 }
 

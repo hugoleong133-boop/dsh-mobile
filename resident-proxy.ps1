@@ -115,9 +115,23 @@ if ($dshHome) {
 Write-Log "守护(SYSTEM)启动，端口 $Port"
 
 $fails = 0
+$script:serverMtime = $null
 while ($true) {
     Ensure-Firewall
     Ensure-TailscaleHealth
+    # server.mjs 被改过（git pull / 别的会话改代码）→ 自动重启代理加载新代码
+    try {
+        $sm = Get-Item (Join-Path $here 'server.mjs') -ErrorAction SilentlyContinue
+        if ($sm) {
+            if ($null -ne $script:serverMtime -and $sm.LastWriteTimeUtc -ne $script:serverMtime) {
+                Write-Log "server.mjs 已更新 → 重启代理加载新代码"
+                $ccs = Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue
+                foreach ($ccx in $ccs) { try { Stop-Process -Id $ccx.OwningProcess -Force -ErrorAction Stop } catch {} }
+                Start-Sleep -Seconds 2
+            }
+            $script:serverMtime = $sm.LastWriteTimeUtc
+        }
+    } catch {}
     if (Test-Port $Port) {
         $fails = 0
         Start-Sleep -Seconds 10

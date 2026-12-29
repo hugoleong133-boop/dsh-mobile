@@ -60,6 +60,27 @@ final class OrientationManager {
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    private var dshmBgTask: UIBackgroundTaskIdentifier = .invalid
+
+    private func dshmEndBg() {
+        if dshmBgTask != .invalid {
+            UIApplication.shared.endBackgroundTask(dshmBgTask)
+            dshmBgTask = .invalid
+        }
+    }
+
+    // 切到桌面后的 ~30s 内让 App 继续活着（WebSocket 不断），回来就不用「重新连接」
+    func applicationDidEnterBackground(_ application: UIApplication) {
+        dshmEndBg()
+        dshmBgTask = application.beginBackgroundTask(withName: "dshm-keepalive") { [weak self] in
+            self?.dshmEndBg()
+        }
+    }
+
+    func applicationWillEnterForeground(_ application: UIApplication) {
+        dshmEndBg()
+    }
+
     func application(_ application: UIApplication,
                      supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         OrientationManager.shared.mask

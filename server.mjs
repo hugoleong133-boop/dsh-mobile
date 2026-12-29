@@ -842,6 +842,19 @@ function handleProxy(req, res, attempt = 1) {
 
 // ---------------------------------------------------------------- HTTP entry
 
+function __rpcRewriteBody(buf, rid) {
+  // 缓存命中时返回的是「上一次」的响应，里面的 rpcId 是旧的。
+  // DSH client-connection 会校验 full.rpcId === 本次请求的 rpcId，否则抛
+  // `rpcId mismatch for ...: sent X, got Y` → UI 拿不到数据。
+  // → 命中缓存时把响应里的 rpcId 改成本次请求的 rpcId。
+  try {
+    if (!rid) return buf;
+    const s = buf.toString('utf8');
+    if (s.indexOf('"rpcId"') < 0) return buf;
+    return Buffer.from(s.replace(/"rpcId":"[^"]*"/, '"rpcId":' + JSON.stringify(rid)), 'utf8');
+  } catch (e) { return buf; }
+}
+
 function handle(req, res) {
   let url;
   try {
@@ -1475,8 +1488,9 @@ function handle(req, res) {
       };
 
       if (cached) {
+        let __rid0 = ''; try { __rid0 = JSON.parse(bodyIn.toString('utf8')).rpcId || ''; } catch {}
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-        res.end(cached.body);
+        res.end(__rpcRewriteBody(cached.body, __rid0));
         if (Date.now() - cached.at > CATALOG_TTL && !globalThis.__dshmCatalogRefreshing) {
           globalThis.__dshmCatalogRefreshing = true;
           doUpstream(() => { globalThis.__dshmCatalogRefreshing = false; });
@@ -1486,7 +1500,8 @@ function handle(req, res) {
 
       let st = globalThis.__dshmCatalogState;
       if (!st) st = globalThis.__dshmCatalogState = { waiters: [], busy: false };
-      st.waiters.push(res);
+      let __ridw = ''; try { __ridw = JSON.parse(bodyIn.toString('utf8')).rpcId || ''; } catch {}
+      st.waiters.push({ res, rid: __ridw });
       if (st.busy) return;
       st.busy = true;
       doUpstream((status, b) => {
@@ -1494,11 +1509,11 @@ function handle(req, res) {
         for (const w of ws) {
           try {
             if (status === 200) {
-              w.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-              w.end(b);
+              w.res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+              w.res.end(__rpcRewriteBody(b, w.rid));
             } else {
-              w.writeHead(status || 502, { 'content-type': 'text/plain; charset=utf-8' });
-              w.end('catalog upstream failed\n');
+              w.res.writeHead(status || 502, { 'content-type': 'text/plain; charset=utf-8' });
+              w.res.end('catalog upstream failed\n');
             }
           } catch {}
         }
@@ -1536,8 +1551,9 @@ function handle(req, res) {
       const store = globalThis.__dshmSoftCache || (globalThis.__dshmSoftCache = new Map());
       const hit = store.get(key);
       if (hit && Date.now() - hit.at < 300000) {
+        let __rids = ''; try { __rids = JSON.parse(bodyIn.toString('utf8')).rpcId || ''; } catch {}
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-        res.end(hit.body);
+        res.end(__rpcRewriteBody(hit.body, __rids));
         return;
       }
       const headers = proxyHeaders(req);

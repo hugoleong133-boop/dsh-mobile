@@ -1520,7 +1520,8 @@ function handle(req, res) {
     '/api/deviceHub/reportBrowserDetails', '/api/deviceHub/reportRecognition',
     '/api/cuaAccess/systemStatus', '/api/cuaAccess/applications', '/api/cuaAccess/applicationIcons',
     '/api/cuaAccess/systemInputConfiguration', '/api/cuaAccess/previewAvailable', '/api/cuaAccess/animationsAvailable',
-    '/api/schedule/catalog', '/open-in-app/apps'
+    '/api/schedule/catalog', '/open-in-app/apps',
+    '/api/llm/listProviders', '/api/llm/listConfigurableProviders'
   ];
   if (req.method === 'POST' && SOFT_PATHS.indexOf(pathname) >= 0) {
     const cc1 = [];
@@ -1574,7 +1575,7 @@ function handle(req, res) {
     const pk = pathname + (url.search || '');
     const pst = globalThis.__dshmPollCache || (globalThis.__dshmPollCache = new Map());
     const phit = pst.get(pk);
-    if (phit && Date.now() - phit.at < 2500) {
+    if (phit && Date.now() - phit.at < 12000) {
       res.writeHead(200, { 'content-type': phit.ct || 'application/json; charset=utf-8', 'cache-control': 'no-store' });
       res.end(phit.body);
       return;

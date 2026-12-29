@@ -1557,7 +1557,10 @@ function handle(req, res) {
       const key = pathname + '|' + bodyIn.toString('utf8').replace(/"rpcId":"[^"]*"/, '"rpcId":""');
       const store = globalThis.__dshmSoftCache || (globalThis.__dshmSoftCache = new Map());
       const hit = store.get(key);
-      if (hit && Date.now() - hit.at < 300000) {
+      // session/list 的缓存若还写着 running:true（当时正在跑）：不能直接回 ——
+      // turn 结束后 UI 会仍以为在跑 → 一直显示「思考中」。这种就穿透重取。
+      const hitRunning = pathname === '/api/session/list' && hit && hit.body.indexOf('"running":true') >= 0;
+      if (hit && Date.now() - hit.at < 300000 && !hitRunning) {
         let __rids = ''; try { __rids = JSON.parse(bodyIn.toString('utf8')).rpcId || ''; } catch {}
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
         res.end(__rpcRewriteBody(hit.body, __rids));

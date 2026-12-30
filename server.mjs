@@ -1670,6 +1670,37 @@ function handle(req, res) {
     return;
   }
 
+  // ---- $events/result 审计日志（排查「选了模型 → 重新连接中 → 又弹同一个问题」）----
+  // 这条是「回答提问」的 RPC。服务端 gateway 会校验 clientId 属于活着的 $events 流；
+  // 流断了（ws reconnect）→ "identifies no active event stream" → 回答被丢 → 问题还在 → 反复弹。
+  if (pathname === '/api/$events/result' && req.method === 'POST') {
+    const ccq = [];
+    req.on('data', (c) => ccq.push(c));
+    req.on('end', () => {
+      const b0 = Buffer.concat(ccq);
+      const headers = proxyHeaders(req);
+      headers['content-length'] = String(b0.byteLength);
+      headers['accept-encoding'] = 'identity';
+      const up = http.request({ host: UP.host, port: UP.port, method: 'POST', path: req.url, headers, agent: false, timeout: 60000 }, (upRes) => {
+        const cc2 = [];
+        upRes.on('data', (c) => cc2.push(c));
+        upRes.on('end', () => {
+          const b = Buffer.concat(cc2);
+          try { appendFileSync(path.join(HERE, 'evresult.log'), new Date().toISOString() + ' ' + b0.toString('utf8').slice(0, 300) + ' => ' + upRes.statusCode + ' ' + b.toString('utf8').slice(0, 500) + '\n'); } catch {}
+          const h = { ...upRes.headers };
+          delete h['content-encoding']; delete h['transfer-encoding'];
+          h['content-length'] = String(b.byteLength);
+          res.writeHead(upRes.statusCode || 502, h);
+          res.end(b);
+        });
+      });
+      up.on('error', () => { if (!res.headersSent) { res.writeHead(502, { 'content-type': 'text/plain' }); res.end('events/result upstream failed\n'); } });
+      up.on('timeout', () => { try { up.destroy(new Error('timeout')); } catch {} });
+      up.end(b0);
+    });
+    return;
+  }
+
   handleProxy(req, res);
 }
 

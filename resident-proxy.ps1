@@ -27,57 +27,17 @@ function Write-Log([string]$m) {
     } catch {}
 }
 
-# Tailscale 自检：现有守护只管 8765，不管 Tailscale。
-# 出现“显示已连接但实际不通”（BackendState 异常 / Self.Online=false / 在线设备 ping 全失败）时，
-# 自动重启 Tailscale 服务。守护以 SYSTEM 运行，有权限。
-$script:tsCheckedAt = [datetime]::MinValue
-function Ensure-TailscaleHealth {
-    if (((Get-Date) - $script:tsCheckedAt).TotalSeconds -lt 300) { return }
-    $script:tsCheckedAt = Get-Date
+function Ensure-Firewall {
     try {
-        $svc = Get-Service Tailscale -ErrorAction SilentlyContinue
-        if (-not $svc) { return }
-        if ($svc.Status -ne 'Running') {
-            Start-Service Tailscale -ErrorAction SilentlyContinue
-            Write-Log "Tailscale 服务未运行，已尝试启动"
-            Start-Sleep -Seconds 10
+        $fw = Get-NetFirewallRule -DisplayName "DSH Mobile (8765)" -ErrorAction SilentlyContinue
+        if (-not $fw) {
+            New-NetFirewallRule -DisplayName "DSH Mobile (8765)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -Profile Any -ErrorAction SilentlyContinue | Out-Null
+            Write-Log "已创建 8765 防火墙规则 (Profile=Any)"
+        } elseif ($fw.Profile -ne 'Any') {
+            Set-NetFirewallRule -DisplayName "DSH Mobile (8765)" -Profile Any -ErrorAction SilentlyContinue
+            Write-Log "已将 8765 防火墙规则改为 Profile=Any"
         }
-
-        $raw = & tailscale status --json 2>$null
-        if (-not $raw) {
-            Restart-Service Tailscale -Force -ErrorAction SilentlyContinue
-            Write-Log "Tailscale status 无输出，已重启服务"
-            return
-        }
-        $j = $raw | ConvertFrom-Json
-        $bad = $null
-        if ($j.BackendState -ne 'Running') { $bad = "BackendState=$($j.BackendState)" }
-        elseif ($j.Self.Online -eq $false) { $bad = 'Self.Online=false' }
-
-        if (-not $bad) {
-            $peers = @()
-            foreach ($pp in $j.Peer.PSObject.Properties) {
-                $v = $pp.Value
-                if ($v.Online -and $v.TailscaleIPs -and $v.TailscaleIPs.Count -gt 0) { $peers += $v.TailscaleIPs[0] }
-                if ($peers.Count -ge 2) { break }
-            }
-            if ($peers.Count -gt 0) {
-                $ok = $false
-                foreach ($ip in $peers) {
-                    $r = & tailscale ping --c 1 --timeout 3s $ip 2>&1
-                    if ($LASTEXITCODE -eq 0 -and ($r -match 'pong')) { $ok = $true; break }
-                }
-                if (-not $ok) { $bad = "ping 在线设备全部失败" }
-            }
-        }
-
-        if ($bad) {
-            Write-Log "Tailscale 异常($bad)，重启服务"
-            Restart-Service Tailscale -Force -ErrorAction SilentlyContinue
-            Start-Sleep -Seconds 12
-            Write-Log "Tailscale 已重启"
-        }
-    } catch { Write-Log "Tailscale 自检失败: $($_.Exception.Message)" }
+    } catch {}
 }
 
 function Test-Port([int]$p) {
@@ -112,13 +72,16 @@ if ($dshHome) {
     Write-Log "警告: 没找到 DSH 运行时目录，start.ps1 可能起不来"
 }
 
+# 单实例锁：防止多个守护实例叠加（之前叠到 20 个，吃掉 4GB 内存）
+$script:guardMutex = New-Object System.Threading.Mutex($false, 'Global\dsh-mobile-guardian')
+if (-not $script:guardMutex.WaitOne(0)) { Write-Log "已有守护实例在运行，本次退出"; exit 0 }
+
 Write-Log "守护(SYSTEM)启动，端口 $Port"
 
 $fails = 0
 $script:serverMtime = $null
 while ($true) {
     Ensure-Firewall
-    Ensure-TailscaleHealth
     # server.mjs 被改过（git pull / 别的会话改代码）→ 自动重启代理加载新代码
     try {
         $sm = Get-Item (Join-Path $here 'server.mjs') -ErrorAction SilentlyContinue

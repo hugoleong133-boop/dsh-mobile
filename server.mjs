@@ -1560,7 +1560,10 @@ function handle(req, res) {
       // session/list 的缓存若还写着 running:true（当时正在跑）：不能直接回 ——
       // turn 结束后 UI 会仍以为在跑 → 一直显示「思考中」。这种就穿透重取。
       const hitRunning = pathname === '/api/session/list' && hit && hit.body.indexOf('"running":true') >= 0;
-      if (hit && Date.now() - hit.at < 300000 && !hitRunning) {
+      // 同理：缓存里 active 提问（userQuestions.active 非空）还挂着 → submit 之后页面回读旧快照 → 提问卡反复弹
+      let hitQuestion = false;
+      try { hitQuestion = pathname === '/api/session/list' && !!hit && /"userQuestions":\{"active":\s*\[[^\]]/.test(hit.body.toString('utf8')); } catch {}
+      if (hit && Date.now() - hit.at < 300000 && !hitRunning && !hitQuestion) {
         let __rids = ''; try { __rids = JSON.parse(bodyIn.toString('utf8')).rpcId || ''; } catch {}
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
         res.end(__rpcRewriteBody(hit.body, __rids));

@@ -400,3 +400,6 @@ html[data-dshm-keyboard] #root {
 @media (max-width: 560px) {
   html[data-dshm-webview]:has([data-dshm-primary-extra]) [data-dshm-send] { margin-left: 4px !important; }
 }
+
+/* 提问卡选项的「推荐」badge：皮肤里文字色和橙底同色 → 看不出字，显成一个橙块 */
+[class*="wnLwla_badge"]{color:#1b1209 !important;}
